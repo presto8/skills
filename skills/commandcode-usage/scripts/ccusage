@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Report Command Code plan and usage windows.
+
+Reads the Command Code account API directly (the endpoints the
+opencode-commandcode-auth plugin uses). Never prints the API key.
+"""
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+API = os.environ.get("COMMANDCODE_API_BASE", "https://api.commandcode.ai").rstrip("/")
+AUTH_FILE = os.path.expanduser("~/.commandcode/auth.json")
+
+# Mirrors the auth plugin's plan table: (planId prefix, name, monthly credits).
+# Longest/oldest prefixes first so "individual-pro-v1" wins over "individual-pro".
+PLANS = [
+    ("individual-provider", "Provider", 0),
+    ("individual-pro-v1", "Pro", 80),
+    ("individual-goat", "GOAT", 70),
+    ("individual-ultra", "Ultra", 300),
+    ("individual-max", "Max", 150),
+    ("individual-pro", "Pro", 30),
+    ("individual-go", "Go", 10),
+    ("teams-pro", "Teams Pro", 40),
+]
+
+
+def api_key():
+    key = os.environ.get("COMMAND_CODE_API_KEY", "").strip()
+    if key:
+        return key
+    try:
+        with open(AUTH_FILE) as f:
+            key = (json.load(f).get("apiKey") or "").strip()
+    except FileNotFoundError:
+        die("not signed in: %s not found (run `commandcode login`)" % AUTH_FILE)
+    except (OSError, ValueError) as e:
+        die("cannot read %s: %s" % (AUTH_FILE, e))
+    if not key:
+        die("no apiKey in %s (run `commandcode login`)" % AUTH_FILE)
+    return key
+
+
+def die(msg, code=1):
+    print("ccusage: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def fetch(path, key, timeout=30):
+    req = urllib.request.Request(
+        API + path,
+        headers={
+            "Authorization": "Bearer " + key,
+            "Accept": "application/json",
+            # Cloudflare 1010s Python's default user agent.
+            "User-Agent": "commandcode-cli/1.93.2",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read().decode("utf-8", "replace")[:200]
+        except OSError:
+            pass
+        raise RuntimeError("%s: HTTP %s %s" % (path, e.code, body.strip())) from None
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError("%s: %s" % (path, getattr(e, "reason", e))) from None
+
+
+def plan_of(plan_id):
+    s = str(plan_id or "").lower().replace("_", "-")
+    for prefix, name, pool in PLANS:
+        if s.startswith(prefix):
+            return name, pool
+    return "", 0
+
+
+def number(v):
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str) and v.strip():
+        try:
+            return float(v)
+        except ValueError:
+            return None
+    return None
+
+
+def parse_time(v):
+    """Unix seconds/milliseconds or RFC 3339 -> aware datetime."""
+    if isinstance(v, str) and v.strip():
+        try:
+            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    n = number(v)
+    if n is None or n <= 0:
+        return None
+    if n < 1e12:
+        n *= 1000
+    try:
+        return datetime.fromtimestamp(n / 1000, tz=timezone.utc).astimezone()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def until(dt, now=None):
+    if not dt:
+        return ""
+    secs = int((dt - (now or datetime.now(timezone.utc).astimezone())).total_seconds())
+    if secs <= 0:
+        return "now"
+    days, rem = divmod(secs, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins = rem // 60
+    if days:
+        return "in %dd %dh" % (days, hours)
+    if hours:
+        return "in %dh %dm" % (hours, mins)
+    return "in %dm" % max(1, mins)
+
+
+def bar(pct, width=10):
+    filled = int(round(max(0.0, min(100.0, pct)) / 100 * width))
+    return "\u2588" * filled + "\u2591" * (width - filled)
+
+
+def money(v):
+    return "{:,.2f}".format(v)
+
+
+def collect(key):
+    out, errors = {}, []
+    paths = {
+        "user": "/alpha/whoami",
+        "sub": "/alpha/billing/subscriptions",
+        "credits": "/alpha/billing/credits",
+    }
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futures = {name: ex.submit(fetch, path, key) for name, path in paths.items()}
+        for name, fut in futures.items():
+            try:
+                out[name] = fut.result()
+            except RuntimeError as e:
+                errors.append(str(e))
+                out[name] = None
+    return out, errors
+
+
+def build(data):
+    user = (data.get("user") or {}).get("user") or {}
+    sub = (data.get("sub") or {}).get("data") or {}
+    cr = (data.get("credits") or {}).get("credits") or {}
+    wl = (data.get("credits") or {}).get("windowLimits") or {}
+
+    plan_id = sub.get("planId") or cr.get("planId") or ""
+    name, pool = plan_of(plan_id)
+    period_end = parse_time(sub.get("currentPeriodEnd"))
+
+    remaining = number(cr.get("monthlyCredits"))
+    purchased = max(0.0, number(cr.get("purchasedCredits")) or 0.0)
+    free = max(0.0, number(cr.get("freeCredits")) or 0.0)
+    extra = purchased + free
+
+    report = {
+        "account": {
+            "name": user.get("userName") or user.get("name") or "",
+            "email": user.get("email") or "",
+        },
+        "plan": {
+            "id": plan_id,
+            "name": name or ("No plan" if sub else ""),
+            "monthly_credits": pool or None,
+            "renews_at": period_end.isoformat() if period_end else None,
+            "renew_auto": sub.get("cancelAtPeriodEnd") is False if sub else None,
+            "status": sub.get("status") or None,
+        },
+        "credits": {
+            "remaining": remaining,
+            "used": max(0.0, pool - remaining) if pool and remaining is not None else None,
+            "purchased": purchased,
+            "free": free,
+            "extra": extra,
+            "resets_at": period_end.isoformat() if period_end else None,
+        },
+        "windows": [],
+        "errors": [],
+    }
+
+    for key, label, cap_key in (("fiveHour", "5-hour", 3), ("weekly", "Weekly", 6)):
+        w = wl.get(key)
+        if not w:
+            continue
+        used, cap = number(w.get("used")), number(w.get("cap"))
+        if used is None or cap is None or cap <= 0:
+            continue
+        reset = parse_time(w.get("resetAt"))
+        report["windows"].append({
+            "name": label,
+            "used": used,
+            "cap": cap,
+            "percent": round(min(100.0, 100 * max(0.0, used) / cap), 1),
+            "exceeded": bool(w.get("exceeded")),
+            "resets_at": reset.isoformat() if reset else None,
+        })
+
+    return report
+
+
+def print_report(rep):
+    acct = rep["account"]
+    plan = rep["plan"]
+    cr = rep["credits"]
+
+    who = acct["name"] or "account"
+    if acct["email"]:
+        who += " <" + acct["email"] + ">"
+
+    head = "Command Code \u00b7 " + who
+    plan_bits = [plan["name"] or "Unknown plan"]
+    if plan["monthly_credits"]:
+        plan_bits.append("%s credits/mo" % money(plan["monthly_credits"]))
+    if plan["renews_at"]:
+        end = parse_time(plan["renews_at"])
+        plan_bits.append("renews %s (%s)" % (end.strftime("%b %-d"), until(end)))
+    print(head)
+    print("Plan: " + " \u2014 ".join(plan_bits))
+    print()
+
+    if rep["windows"]:
+        print("Usage limits")
+        for w in rep["windows"]:
+            reset = parse_time(w["resets_at"])
+            line = "  %-6s %s %5.1f%%  %s / %s credits" % (
+                w["name"], bar(w["percent"]), w["percent"],
+                money(w["used"]), money(w["cap"]),
+            )
+            if reset:
+                line += " \u00b7 resets " + until(reset)
+            if w["exceeded"]:
+                line += "  [LIMIT HIT]"
+            print(line)
+        print()
+
+    print("Monthly credits")
+    if cr["remaining"] is None:
+        print("  unavailable")
+    elif plan["monthly_credits"]:
+        pct = 100 * cr["used"] / plan["monthly_credits"]
+        line = "  %s of %s left (%s used, %.0f%%)" % (
+            money(cr["remaining"]), money(plan["monthly_credits"]),
+            money(cr["used"]), pct,
+        )
+        if cr["resets_at"]:
+            line += " \u00b7 resets " + until(parse_time(cr["resets_at"]))
+        print(line)
+    elif plan["name"] == "Provider":
+        print("  %s credits balance (pay as you go, no monthly pool)" % money(cr["remaining"]))
+    else:
+        print("  %s credits left (plan pool unknown)" % money(cr["remaining"]))
+
+    if cr["extra"] > 0:
+        print("  Extra (never capped): %s credits" % money(cr["extra"]))
+    else:
+        print("  Extra credits: none")
+
+    if any(w["exceeded"] for w in rep["windows"]):
+        print()
+        print("A window is full. Wait for its reset, run /extra for uncapped "
+              "on-demand credits, or /upgrade for higher caps.")
+
+
+def print_short(rep):
+    plan = rep["plan"]
+    bits = [plan["name"] or "unknown plan"]
+    cr = rep["credits"]
+    if cr["remaining"] is not None and plan["monthly_credits"]:
+        bits.append("%s/%s credits" % (money(cr["remaining"]), money(plan["monthly_credits"])))
+    for w in rep["windows"]:
+        bits.append("%s %.0f%%" % (w["name"], w["percent"]))
+    print(" \u00b7 ".join(bits))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Report Command Code plan and usage windows.")
+    ap.add_argument("--json", action="store_true", help="print a JSON report")
+    ap.add_argument("--short", action="store_true", help="one line")
+    args = ap.parse_args()
+
+    data, errors = collect(api_key())
+    rep = build(data)
+    rep["errors"] = errors
+
+    if args.json:
+        print(json.dumps(rep, indent=2))
+        return 0 if not errors or data.get("credits") else 1
+
+    if data.get("credits") is None and data.get("sub") is None and data.get("user") is None:
+        for e in errors:
+            print("ccusage: " + e, file=sys.stderr)
+        return 1
+
+    if args.short:
+        print_short(rep)
+    else:
+        print_report(rep)
+        for e in errors:
+            print("warning: " + e, file=sys.stderr)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
