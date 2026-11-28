@@ -70,13 +70,11 @@ Render the report as a monospace block — plan/renewal header, dashed rules,
 one line per meter — then a separate footer line:
 
 ```text
-Command Code · Go plan                  renews Dec 23 (24d 9h)
+Command Code · Go plan     renews Dec 23 (24d 9h) · dry Dec 19
 --------------------------------------------------------------
   5-hour    [█░░░░░░░░░]    1.5%   0.05 /  3.00   reset 4h 51m
   Weekly    [███░░░░░░░]   34.8%   2.09 /  6.00   reset  1d 9h
   Monthly   [██░░░░░░░░]   20.9%   2.09 / 10.00   reset Dec 23
---------------------------------------------------------------
-  Runway    [█████████░]   86.9%   21.2 / 24.4 d   dry Dec 19
 --------------------------------------------------------------
 ```
 
@@ -92,22 +90,21 @@ Rules that make it hold together:
   stack; reset values are right-aligned in the last column so `4h 51m`,
   `1d 9h` and `Dec 23` line up on the right edge.
 - Rows ordered fastest-resetting window first, monthly pool last.
-- The **Runway** row sits in its own sub-frame below the meters (extra rule
-  above and below), because it is a forecast rather than a measurement — it
-  must not look like a fourth meter with a 24.4-day cap. Its cells measure
-  *days*, not credits: the 10 cells span the whole cycle to renewal, filled
-  cells are the days the remaining pool covers. `21.2 / 24.4 d` mirrors the
-  `used / cap` shape of the rows above.
-- When the runway covers the whole cycle, the row reads
-  `[██████████] 100.0%   covers cycle` and omits the date — never show a "dry"
-  date that falls after renewal.
+- The **run-out date belongs in the header**, right of the renewal:
+  `renews Dec 23 (24d 9h) · dry Dec 19`. Keep the header on one line and
+  widen the gap after the plan name rather than adding a fourth row.
+- Omit `· dry <date>` when the pool covers the whole cycle — never print a
+  dry date that falls after renewal. Give the header a little more room
+  (the gap after the plan name shrinks) so the line still matches the rules.
 - Rule lines are `-`, exactly as wide as the longest line. Verify line
   lengths before sending — a wide emoji inside the code block (✅, ⚠️) shifts
   every later column, so use `✓` there.
 - Footer line sits outside the block, `•`-separated.
 
 Rejected variants, do not reintroduce: fractional eighth-block cells
-(`▏▎▍`), folding the footer into the header line, and markdown tables.
+(`▏▎▍`), folding the footer into the header line, markdown tables, a separate
+Runway row, and the airplane/runway graphic (`✈━━━━🛩`, `🛬`) — the dry date in
+the header says the same thing in one word.
 
 ## Projecting run-out
 
