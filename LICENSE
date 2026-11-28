@@ -24,21 +24,47 @@ source link, and an indication of changes).
 Code
 ----
 
-All code is licensed under the MIT License. This covers:
+All code is licensed under the GNU General Public License, version 3
+(GPL-3.0-only). This covers:
 
   * scripts in `scripts/` directories
   * shell, Python, TypeScript, and other executable files
   * configuration intended to be run rather than read
 
-Full text: LICENSE-MIT
+Full text: LICENSE-GPL-3.0
+Project home: https://www.gnu.org/licenses/gpl-3.0.html
+
+Copyleft: if you modify a script and distribute it, or ship it as part of a
+larger work, the source must stay available under the GPL. Reading these
+files, running the scripts locally, or using them to drive an agent is
+not distribution, so no obligation attaches until you pass the code on.
+
+The prose and the code are separate works: this GPL applies to code only.
+
+New scripts should carry this header:
+
+    # SPDX-License-Identifier: GPL-3.0-only
+    # Copyright (C) 2026 Preston Hunt
+    #
+    # This program is free software: you can redistribute it and/or modify
+    # it under the terms of the GNU General Public License as published by
+    # the Free Software Foundation, version 3.
+    #
+    # This program is distributed in the hope that it will be useful, but
+    # WITHOUT ANY WARRANTY; without even the implied warranty of
+    # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+    # General Public License for more details.
+    #
+    # You should have received a copy of the GNU General Public License
+    # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 Summary
 -------
 
   SKILL.md, *.md, docs    ->  CC BY 4.0
-  *.sh, *.py, *.ts, etc.  ->  MIT
+  *.sh, *.py, *.ts, etc.  ->  GPL-3.0-only
 
 Individual files may carry an SPDX-License-Identifier line; when present,
 it takes precedence over this summary.
 
-SPDX-License-Identifier: MIT OR CC-BY-4.0
+SPDX-License-Identifier: GPL-3.0-only OR CC-BY-4.0
