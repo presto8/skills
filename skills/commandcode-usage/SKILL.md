@@ -1,6 +1,6 @@
 ---
 name: Command Code Usage
-description: Check Command Code (commandcode.ai) plan, monthly credits, and the rolling 5-hour/weekly usage windows via the account API. Use when asked "check my commandcode usage", "how many credits do I have left", "am I near my limit", "when does my limit reset", or when a Command Code request is refused for a usage window.
+description: Check Command Code (commandcode.ai) plan, monthly credits, and the rolling 5-hour/weekly usage windows via the account API. Default answer is a short status block only; "usage full" adds the burn-rate projection. Use when asked "check my commandcode usage", "how many credits do I have left", "am I near my limit", "when does my limit reset", or when a Command Code request is refused for a usage window.
 ---
 
 # Checking Command Code usage
@@ -57,20 +57,39 @@ API host if ever needed.
 
 ## Reporting to the user
 
-Lead with whether they are limited and how long until it clears, then the
-numbers. Example:
+There are two modes. **Default to short.** Only include the projection when
+the user asks for it — `usage full`, "full details", "projection", "will I
+run out".
 
-> Go plan — 8.27 of 10 credits left this cycle (renews Dec 23). 5-hour window
-> 4% used, resets in 9h 42m; weekly 29% used, resets in 2d 8h. Well clear of
-> both caps.
+### Short report (default)
 
-### Preferred layout (current best)
-
-Render the report as a monospace block — plan/renewal header, dashed rules,
-one line per meter — then a separate footer line:
+Just the block below and the footer line. No projection section, no tables,
+no prose paragraphs — unless a window is actually `exceeded` or nearly full,
+in which case say what is being refused and when it clears.
 
 ```text
-Command Code · Go plan     renews Dec 23 (24d 9h) · dry Dec 19
+Command Code · Go plan     renews Dec 23 (23d 8h) · dry Dec 18
+----------------------------------------------------------------
+  5-hour    [█░░░░░░░░░]    7.3%   0.22 /  3.00   reset   4h 31m
+  Weekly    [████░░░░░░]   43.3%   2.60 /  6.00   reset   8h 12m
+  Monthly   [███░░░░░░░]   26.0%   2.60 / 10.00   reset   Dec 23
+----------------------------------------------------------------
+```
+
+✓ Clear of both caps • extra credits: none
+Tip: `usage full` for projection and full details
+
+Both modes show `· dry <date>` in the header — it is the one-line summary that
+justifies the block. The short report just omits the burn-rate detail below it.
+
+### Full report
+
+Triggered by `usage full` (or an explicit ask for the projection): the same
+block, then the projection (see [Projecting run-out](#projecting-run-out)) and
+the escape hatches.
+
+```text
+Command Code · Go plan     renews Dec 23 (24d 9h) · dry Dec 18
 --------------------------------------------------------------
   5-hour    [█░░░░░░░░░]    1.5%   0.05 /  3.00   reset 4h 51m
   Weekly    [███░░░░░░░]   34.8%   2.09 /  6.00   reset  1d 9h
@@ -78,7 +97,12 @@ Command Code · Go plan     renews Dec 23 (24d 9h) · dry Dec 19
 --------------------------------------------------------------
 ```
 
-✅ Clear of both caps · extra credits: none
+✓ Clear of both caps · extra credits: none
+
+### The block
+
+Render as a monospace block — plan/renewal header, dashed rules, one line per
+meter — then a separate footer line.
 
 Rules that make it hold together:
 
@@ -91,15 +115,18 @@ Rules that make it hold together:
   `1d 9h` and `Dec 23` line up on the right edge.
 - Rows ordered fastest-resetting window first, monthly pool last.
 - The **run-out date belongs in the header**, right of the renewal:
-  `renews Dec 23 (24d 9h) · dry Dec 19`. Keep the header on one line and
-  widen the gap after the plan name rather than adding a fourth row.
+  `renews Dec 23 (24d 9h) · dry Dec 18`. Both modes use it. Keep the header on
+  one line and widen the gap after the plan name rather than adding a fourth
+  row.
 - Omit `· dry <date>` when the pool covers the whole cycle — never print a
   dry date that falls after renewal. Give the header a little more room
   (the gap after the plan name shrinks) so the line still matches the rules.
 - Rule lines are `-`, exactly as wide as the longest line. Verify line
   lengths before sending — a wide emoji inside the code block (✅, ⚠️) shifts
   every later column, so use `✓` there.
-- Footer line sits outside the block, `•`-separated.
+- Footer line sits outside the block, `•`-separated. In the short report it
+  is followed by one more line: ``Tip: `usage full` for projection and full
+  details``.
 
 Rejected variants, do not reintroduce: fractional eighth-block cells
 (`▏▎▍`), folding the footer into the header line, markdown tables, a separate
@@ -107,6 +134,10 @@ Runway row, and the airplane/runway graphic (`✈━━━━🛩`, `🛬`) — 
 the header says the same thing in one word.
 
 ## Projecting run-out
+
+**Full report only** for the detail. In the short report, compute just enough
+to put `· dry <date>` in the header and stop there — no burn rate, no runway,
+no full-cycle projection; the tip line points the user here for those.
 
 The API reports only the period *end*, so the cycle start is inferred:
 renewal minus one month (e.g. renewal 2026-12-23 00:38Z → cycle opened
