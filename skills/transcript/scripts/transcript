@@ -988,6 +988,8 @@ def main() -> None:
                     help="output path, or '-' for stdout")
     ap.add_argument("--title", help="override the document title")
     ap.add_argument("--sanitize", action="store_true", help="redact sensitive content")
+    ap.add_argument("--no-sanitize", action="store_true",
+                    help="skip redaction in the share variant (not recommended)")
     ap.add_argument("--variant", choices=["archive", "share"], default="archive",
                     help="archive (default) keeps expandable reasoning/tool "
                          "details; share shows only the activity line and "
@@ -1010,8 +1012,9 @@ def main() -> None:
         ap.error("--variant share cannot include --activity full; use --variant archive")
 
     sid = resolve_session(args.session)
-    data = export_session(sid, args.sanitize or args.variant == "share")
-    if args.variant == "share":
+    sanitize = (args.sanitize or args.variant == "share") and not args.no_sanitize
+    data = export_session(sid, sanitize)
+    if args.variant == "share" and not args.no_sanitize:
         data = scrub_data(data)
     document = render_html(data, args)
 

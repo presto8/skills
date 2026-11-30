@@ -48,7 +48,8 @@ pairs, URL-embedded credentials, private key blocks, JWTs, and home directory
 paths are replaced with `[redacted]` or `~`.
 
 The scrub is a safety net, not a guarantee. Review the file before uploading
-anything you consider sensitive.
+anything you consider sensitive. `--no-sanitize` disables both the sanitized
+export and the scrub while still keeping the share variant non-expandable.
 
 ## What the HTML contains
 
@@ -74,6 +75,7 @@ an email or opened anywhere.
 | `--out PATH` | Output file, or `-` for stdout |
 | `--title TEXT` | Override the document title |
 | `--sanitize` | Ask `opencode session export` to redact sensitive transcript/file data (implied by `--variant share`) |
+| `--no-sanitize` | Skip redaction and the credential scrub in the share variant (not recommended) |
 | `--variant MODE` | `archive` (default) keeps expandable details; `share` shows only the activity line and scrubs credentials |
 | `--activity MODE` | `line` (default) shows the one-line summary; `full` expands reasoning and tool calls as detail blocks (archive only); `none` hides them |
 | `--no-tools` | Omit tool calls (and tool counts in the summary line) |
