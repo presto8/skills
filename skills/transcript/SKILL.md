@@ -31,11 +31,11 @@ scripts/transcript --out -
 - A header with the session title, date, working directory, model, session ID,
   and message/tool/token totals.
 - User messages as bubbles; assistant replies with rendered Markdown.
-- A one-line activity summary per assistant turn — thinking time, tool calls
-  by name, and total duration, e.g.
-  `Thought 6s · 4 tool calls (shell ×3, read ×1) · 12s`. The line is
-  collapsible: opening it reveals the full reasoning and tool call details.
-  Failed tool calls turn the line orange.
+- One activity line per conversation turn, covering every model step between
+  two user messages, e.g.
+  `⋮ Thought for 6s · 4 tool calls (shell ×3, read ×1) · 12.4s`. It is
+  collapsible: opening it reveals all reasoning and tool call details for the
+  turn. Failed tool calls turn the line orange.
 - Light/dark styling that follows the reader's OS setting, plus print styles.
 
 The document has **no external dependencies** — CSS is inline and Markdown is

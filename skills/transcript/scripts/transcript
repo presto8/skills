@@ -350,10 +350,11 @@ def fmt_duration(ms) -> str:
         secs = max(0.0, float(ms) / 1000.0)
     except (TypeError, ValueError):
         return ""
-    if secs < 10:
-        return "%.1fs" % secs
     if secs < 60:
-        return "%ds" % round(secs)
+        text = "%.1f" % secs
+        if text.endswith(".0"):
+            text = text[:-2]
+        return text + "s"
     minutes = int(secs // 60)
     rest = int(round(secs - minutes * 60))
     if rest == 60:
@@ -377,12 +378,12 @@ def tool_status(tool) -> str:
     )
 
 
-def activity_line(msg: dict, reasoning: list, tools: list) -> tuple[str, bool]:
+def activity_line(msgs: list, reasoning: list, tools: list) -> tuple[str, bool]:
     """Build the one-line summary shown instead of full reasoning/tool blocks."""
     parts = []
     if reasoning:
         spent = fmt_duration(sum(item_ms(item) for item in reasoning))
-        parts.append("Thought " + spent if spent else "Thought")
+        parts.append("Thought for " + spent if spent else "Thought")
     if tools:
         counts: dict[str, int] = {}
         for tool in tools:
@@ -391,11 +392,17 @@ def activity_line(msg: dict, reasoning: list, tools: list) -> tuple[str, bool]:
         label = "tool call" if len(tools) == 1 else "tool calls"
         detail = ", ".join("%s ×%d" % (n, c) for n, c in counts.items())
         parts.append("%d %s (%s)" % (len(tools), label, detail))
-    tinfo = msg.get("time") or {}
-    start, end = tinfo.get("created"), tinfo.get("completed")
-    total = fmt_duration(end - start) if isinstance(start, (int, float)) and isinstance(end, (int, float)) else ""
-    if total:
-        parts.append(total)
+    spans = [
+        (m["time"]["created"], m["time"]["completed"])
+        for m in msgs
+        if isinstance(m.get("time"), dict)
+        and isinstance(m["time"].get("created"), (int, float))
+        and isinstance(m["time"].get("completed"), (int, float))
+    ]
+    if spans:
+        total = fmt_duration(max(end for _, end in spans) - min(start for start, _ in spans))
+        if total:
+            parts.append(total)
     failed = sum(1 for tool in tools if tool_status(tool).lower() in ("error", "failed"))
     return " · ".join(parts), failed > 0
 
@@ -493,96 +500,103 @@ def render_tool(tool: dict, max_output: int) -> str:
     )
 
 
-def render_message(msg: dict, args) -> str:
-    mtype = msg.get("type")
+def render_user(msg: dict) -> str:
     ts = (msg.get("time") or {}).get("created")
     stamp = '<span class="stamp">%s</span>' % fmt_clock(ts) if ts else ""
-
-    if mtype == "user":
-        files = msg.get("files") or []
-        extras = ""
-        if files:
-            extras = '<div class="files">%s</div>' % " ".join(
-                '<code>%s</code>' % html.escape(str(f)) for f in files
-            )
-        return (
-            '<div class="msg user">'
-            '<div class="msg-head"><span class="who">You</span>%s</div>'
-            '<div class="bubble md">%s</div>%s</div>'
-            % (stamp, render_markdown(msg.get("text") or "", breaks=True), extras)
+    files = msg.get("files") or []
+    extras = ""
+    if files:
+        extras = '<div class="files">%s</div>' % " ".join(
+            '<code>%s</code>' % html.escape(str(f)) for f in files
         )
+    return (
+        '<div class="msg user">'
+        '<div class="msg-head"><span class="who">You</span>%s</div>'
+        '<div class="bubble md">%s</div>%s</div>'
+        % (stamp, render_markdown(msg.get("text") or "", breaks=True), extras)
+    )
 
-    if mtype == "assistant":
-        parts = []
-        reasoning_items = []
-        tool_items = []
-        activity_slot = -1
 
+def render_assistant_turn(msgs: list, args) -> str:
+    """Render all assistant steps between two user messages as one turn."""
+    elements = []  # (kind, payload) in original order
+    for msg in msgs:
         for item in msg.get("content") or []:
             ctype = item.get("type")
             if ctype == "reasoning":
-                if args.no_reasoning or args.activity == "none":
-                    continue
-                block = (
-                    '<details class="reasoning"><summary>Reasoning</summary>'
-                    '<div class="md">%s</div></details>'
-                    % render_markdown(item.get("text") or "")
-                )
-                if args.activity == "full":
-                    parts.append(block)
-                else:
-                    if activity_slot < 0:
-                        activity_slot = len(parts)
-                        parts.append("")
-                    reasoning_items.append(item)
+                if not args.no_reasoning and args.activity != "none":
+                    elements.append(("reasoning", item))
             elif ctype == "tool":
-                if args.no_tools or args.activity == "none":
-                    continue
-                block = render_tool(item, args.max_output)
-                if args.activity == "full":
-                    parts.append(block)
-                else:
-                    if activity_slot < 0:
-                        activity_slot = len(parts)
-                        parts.append("")
-                    tool_items.append(item)
+                if not args.no_tools and args.activity != "none":
+                    elements.append(("tool", item))
             elif ctype == "text":
-                text = item.get("text") or ""
-                if text.strip():
-                    parts.append('<div class="md">%s</div>' % render_markdown(text))
+                if (item.get("text") or "").strip():
+                    elements.append(("text", item))
 
-        if activity_slot >= 0:
-            line, failed = activity_line(msg, reasoning_items, tool_items)
-            details = []
-            for item in reasoning_items:
+    if not elements:
+        return ""
+
+    reasoning_items = [p for kind, p in elements if kind == "reasoning"]
+    tool_items = [p for kind, p in elements if kind == "tool"]
+
+    parts = []
+    activity_slot = -1
+    for kind, payload in elements:
+        if kind == "reasoning":
+            block = (
+                '<details class="reasoning"><summary>Reasoning</summary>'
+                '<div class="md">%s</div></details>'
+                % render_markdown(payload.get("text") or "")
+            )
+        elif kind == "tool":
+            block = render_tool(payload, args.max_output)
+        else:
+            block = '<div class="md">%s</div>' % render_markdown(payload.get("text") or "")
+
+        if kind == "text" or args.activity == "full":
+            parts.append(block)
+        elif activity_slot < 0:
+            activity_slot = len(parts)
+            parts.append("")
+
+    if activity_slot >= 0 and (reasoning_items or tool_items):
+        line, failed = activity_line(msgs, reasoning_items, tool_items)
+        details = []
+        for kind, payload in elements:
+            if kind == "reasoning":
                 details.append(
                     '<details class="reasoning"><summary>Reasoning</summary>'
                     '<div class="md">%s</div></details>'
-                    % render_markdown(item.get("text") or "")
+                    % render_markdown(payload.get("text") or "")
                 )
-            for item in tool_items:
-                details.append(render_tool(item, args.max_output))
-            if details:
-                parts[activity_slot] = (
-                    '<details class="activity%s"><summary>%s</summary>'
-                    '<div class="activity-body">%s</div></details>'
-                    % (" failed" if failed else "", html.escape(line), "".join(details))
-                )
+            elif kind == "tool":
+                details.append(render_tool(payload, args.max_output))
+        if details:
+            parts[activity_slot] = (
+                '<details class="activity%s"><summary>%s</summary>'
+                '<div class="activity-body">%s</div></details>'
+                % (" failed" if failed else "", html.escape(line), "".join(details))
+            )
 
-        chunks = [p for p in parts if p]
-        if not chunks:
-            return ""
+    chunks = [p for p in parts if p]
+    if not chunks:
+        return ""
+
+    model = ""
+    for msg in reversed(msgs):
         model = (msg.get("model") or {}).get("id") or ""
-        who = "Assistant"
         if model:
-            who += ' <span class="model">%s</span>' % html.escape(model)
-        return (
-            '<div class="msg assistant">'
-            '<div class="msg-head"><span class="who">%s</span>%s</div>%s</div>'
-            % (who, stamp, "".join(chunks))
-        )
-
-    return ""
+            break
+    who = "Assistant"
+    if model:
+        who += ' <span class="model">%s</span>' % html.escape(model)
+    ts = (msgs[0].get("time") or {}).get("created")
+    stamp = '<span class="stamp">%s</span>' % fmt_clock(ts) if ts else ""
+    return (
+        '<div class="msg assistant">'
+        '<div class="msg-head"><span class="who">%s</span>%s</div>%s</div>'
+        % (who, stamp, "".join(chunks))
+    )
 
 
 def render_html(data: dict, args) -> str:
@@ -631,10 +645,24 @@ def render_html(data: dict, args) -> str:
     meta.append(html.escape(sid) if sid else "")
 
     body = []
+    assistants = []
+
+    def flush_assistants() -> None:
+        if assistants:
+            chunk = render_assistant_turn(assistants, args)
+            if chunk:
+                body.append(chunk)
+            assistants.clear()
+
     for msg in messages:
-        chunk = render_message(msg, args)
-        if chunk:
-            body.append(chunk)
+        mtype = msg.get("type")
+        if mtype == "user":
+            flush_assistants()
+            body.append(render_user(msg))
+        elif mtype == "assistant":
+            assistants.append(msg)
+    flush_assistants()
+
     if not body:
         body.append('<p class="empty">This session has no renderable messages.</p>')
 
@@ -783,11 +811,11 @@ details.activity > summary {
   user-select: none;
 }
 details.activity > summary::-webkit-details-marker { display: none; }
+details.activity > summary:hover { color: var(--text); }
 details.activity > summary::before {
-  content: "▸"; color: var(--muted); font-size: 0.72rem;
-  transition: transform 0.12s ease; transform-origin: center;
+  content: "⋮"; color: var(--muted); font-size: 1rem; line-height: 1;
 }
-details.activity[open] > summary::before { transform: rotate(90deg); }
+details.activity[open] > summary::before { color: var(--accent); }
 details.activity.failed > summary { color: var(--warn); }
 .activity-body {
   margin: 8px 0 4px 14px; padding-left: 12px;
