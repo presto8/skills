@@ -345,6 +345,27 @@ def fmt_int(n) -> str:
         return "0"
 
 
+def fmt_compact(n) -> str:
+    """Format a large count compactly: 1,234 -> 1.2K, 8,942,036 -> 8.9M."""
+    try:
+        value = float(n)
+    except (TypeError, ValueError):
+        return "0"
+    units = [("T", 1e12), ("B", 1e9), ("M", 1e6), ("K", 1e3)]
+    for index, (suffix, size) in enumerate(units):
+        if value < size:
+            continue
+        scaled = value / size
+        text = "%.1f" % scaled
+        if text == "1000.0" and index > 0:
+            suffix, size = units[index - 1]
+            text = "%.1f" % (value / size)
+        if text.endswith(".0"):
+            text = text[:-2]
+        return text + suffix
+    return fmt_int(int(value))
+
+
 def fmt_duration(ms) -> str:
     try:
         secs = max(0.0, float(ms) / 1000.0)
@@ -627,7 +648,7 @@ def render_html(data: dict, args) -> str:
         for k in ("input", "output", "reasoning")
     ) + int((tokens.get("cache") or {}).get("read") or 0)
     if token_total:
-        stats.append("%s tokens" % fmt_int(token_total))
+        stats.append("%s tokens" % fmt_compact(token_total))
     cost = info.get("cost")
     if cost:
         stats.append("$%s" % ("%g" % cost))
