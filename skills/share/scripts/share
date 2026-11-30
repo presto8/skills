@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Preston Hunt
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful, but
+# WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+# General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+# Upload text or a file to a MicroBin-style pastebin and print the URL.
+# See ../SKILL.md for setup and usage.
+set -euo pipefail
+
+DEFAULT_SERVER="https://paste.justfoo.com"
+SERVER="${PASTEBIN_URL:-$DEFAULT_SERVER}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  share "some text"             Upload literal text
+  share FILE                    Upload FILE's content as inline, syntax-
+                                 highlighted text (readable in the browser)
+  share --file FILE             Upload FILE as a downloadable attachment,
+                                 preserving the original filename
+  cat log.txt | share           Upload stdin as text
+  echo "text" | share           Upload stdin as text
+
+Options:
+  --server URL          Pastebin base URL
+                        (default: $PASTEBIN_URL or paste.justfoo.com)
+  --file                Force attachment mode. Requires an explicit FILE path;
+                        cannot be combined with stdin or literal text.
+  --privacy LEVEL       public | unlisted | readonly | private | secret
+                        (default: unlisted)
+  --password PASS       Per-paste encryption password, required for
+                        --privacy private/secret to be meaningful (this is
+                        NOT the uploader password - see SKILL.md).
+  --expiration TIME     1min | 10min | 1hour | 24hour | 3days | 1week |
+                        1month | 6months | 1year | 2years | 4years |
+                        8years | 16years | never
+                        (default: 1week; the server may cap this lower)
+  --burn-after N        Delete after N reads: 1, 10, 100, 1000, 10000
+                        (default: 0 = unlimited)
+  -h, --help            Show this help
+
+Authentication: set PASTEBIN_PASSWORD (or PASTE_JUSTFOO_PASSWORD) to the
+server's uploader password. The password is never hardcoded here. Custom
+servers without an uploader password can be used with the variable unset.
+EOF
+}
+
+as_file=0
+privacy="unlisted"
+plain_key=""
+expiration="1week"
+burn_after="0"
+arg=""
+have_arg=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --file) as_file=1; shift ;;
+    --server) SERVER="$2"; shift 2 ;;
+    --privacy) privacy="$2"; shift 2 ;;
+    --password) plain_key="$2"; shift 2 ;;
+    --expiration) expiration="$2"; shift 2 ;;
+    --burn-after) burn_after="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; arg="$*"; have_arg=1; break ;;
+    *) arg="$1"; have_arg=1; shift ;;
+  esac
+done
+
+SERVER="${SERVER%/}"
+
+PASSWORD="${PASTEBIN_PASSWORD:-${PASTE_JUSTFOO_PASSWORD:-}}"
+if [[ -z "$PASSWORD" && "$SERVER" == "$DEFAULT_SERVER" ]]; then
+  echo "error: PASTEBIN_PASSWORD (or PASTE_JUSTFOO_PASSWORD) is not set." >&2
+  echo "Ask the user to set the paste.justfoo.com uploader password." >&2
+  exit 1
+fi
+
+if [[ ( "$privacy" == "private" || "$privacy" == "secret" ) && -z "$plain_key" ]]; then
+  echo "error: --privacy $privacy needs --password PASS (per-paste encryption password)." >&2
+  exit 1
+fi
+
+if [[ "$as_file" -eq 1 ]]; then
+  if [[ "$have_arg" -ne 1 ]]; then
+    echo "error: --file requires an explicit FILE path (not stdin)." >&2
+    exit 1
+  fi
+  if [[ ! -f "$arg" ]]; then
+    echo "error: --file given but '$arg' is not a readable file." >&2
+    exit 1
+  fi
+  content_field=(-F "file=@${arg}")
+elif [[ "$have_arg" -eq 1 && -f "$arg" ]]; then
+  # Existing path: upload its content inline.
+  content_field=(-F "content=@${arg}")
+elif [[ "$have_arg" -eq 1 ]]; then
+  # Literal text. --form-string keeps a leading @ or < from being read as a
+  # file reference by curl.
+  content_field=(--form-string "content=${arg}")
+else
+  content_field=(-F "content=@/dev/stdin")
+fi
+
+curl_args=(
+  -s -w '\n%{http_code}'
+  "${content_field[@]}"
+  --form-string "privacy=${privacy}"
+  --form-string "expiration=${expiration}"
+  --form-string "burn_after=${burn_after}"
+)
+if [[ -n "$PASSWORD" ]]; then
+  curl_args+=(--form-string "uploader_password=${PASSWORD}")
+fi
+if [[ -n "$plain_key" ]]; then
+  curl_args+=(--form-string "plain_key=${plain_key}")
+fi
+
+if ! response=$(curl "${curl_args[@]}" "${SERVER}/upload"); then
+  echo "error: could not reach ${SERVER}." >&2
+  exit 1
+fi
+
+http_code=$(echo "$response" | tail -1)
+body=$(echo "$response" | sed '$d')
+
+if [[ "$http_code" != "200" ]]; then
+  echo "error: upload failed (HTTP $http_code)." >&2
+  echo "Check the password is correct and that ${SERVER} is reachable." >&2
+  exit 1
+fi
+
+echo "$body"
