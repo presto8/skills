@@ -1,0 +1,783 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Preston Hunt
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful, but
+# WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+# General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+"""Render an OpenCode session transcript as a standalone HTML file.
+
+Reads the session with `opencode session export`, then writes a single
+self-contained HTML document with the conversation, tool calls, and
+reasoning. The HTML has no external dependencies, so it renders offline.
+"""
+
+import argparse
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from html.parser import HTMLParser
+from pathlib import Path
+
+
+# ---------- data collection -------------------------------------------------
+
+
+def die(msg: str) -> None:
+    print("transcript: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def opencode_bin() -> str:
+    exe = shutil.which("opencode")
+    if not exe:
+        die("`opencode` not found on PATH")
+    return exe
+
+
+def latest_session() -> str:
+    try:
+        out = subprocess.run(
+            [opencode_bin(), "session", "list", "--format", "json", "-n", "1"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        rows = json.loads(out)
+        if rows and rows[0].get("id"):
+            return rows[0]["id"]
+    except (subprocess.CalledProcessError, ValueError, KeyError) as e:
+        die("cannot list sessions: %s" % e)
+    die("no sessions found")
+
+
+def resolve_session(given: str | None) -> str:
+    if given:
+        return given
+    env = os.environ.get("OPENCODE_SESSION_ID", "").strip()
+    if env:
+        return env
+    return latest_session()
+
+
+def export_session(session: str, sanitize: bool) -> dict:
+    cmd = [opencode_bin(), "session", "export"]
+    if sanitize:
+        cmd.append("--sanitize")
+    cmd.append(session)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    except subprocess.CalledProcessError as e:
+        detail = (e.stderr or e.stdout or "").strip()
+        die("export failed%s" % (": " + detail if detail else ""))
+    try:
+        return json.loads(proc.stdout)
+    except ValueError as e:
+        die("export returned invalid JSON: %s" % e)
+
+
+# ---------- markdown --------------------------------------------------------
+
+
+def _safe_url(url: str) -> bool:
+    probe = re.sub(r"[\x00-\x20]", "", url).strip()
+    if not probe:
+        return False
+    low = probe.lower()
+    if low.startswith(("#", "/", "./", "../")):
+        return True
+    match = re.match(r"^([a-z][a-z0-9+.-]*):", low)
+    if match:
+        return match.group(1) in ("http", "https", "mailto")
+    return True
+
+
+ALLOWED_TAGS = {
+    "a", "b", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3",
+    "h4", "h5", "h6", "hr", "i", "img", "ins", "kbd", "li", "ol", "p",
+    "pre", "s", "strong", "sub", "sup", "table", "tbody", "td", "tfoot",
+    "th", "thead", "tr", "ul",
+}
+VOID_TAGS = {"br", "hr", "img"}
+DROP_CONTENT_TAGS = {
+    "base", "button", "embed", "form", "iframe", "input", "link", "meta",
+    "noscript", "object", "script", "select", "style", "template", "textarea",
+}
+ALLOWED_ATTRS = {
+    "align", "alt", "class", "colspan", "href", "rowspan", "src", "start",
+    "summary", "title", "type",
+}
+
+
+class _Sanitizer(HTMLParser):
+    """Allowlist HTML sanitiser for markdown output.
+
+    Markdown renderers pass raw HTML through. This strips disallowed tags and
+    attributes (including event handlers), drops script/style content entirely,
+    and rejects non-http(s) link targets.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.parts: list[str] = []
+        self.skip = 0
+        self.skip_tag = ""
+
+    def _attrs(self, attrs) -> str:
+        clean = []
+        for key, val in attrs:
+            key = (key or "").lower()
+            if key not in ALLOWED_ATTRS or val is None:
+                continue
+            if key in ("href", "src") and not _safe_url(val):
+                continue
+            clean.append('%s="%s"' % (key, html.escape(val, quote=True)))
+        return (" " + " ".join(clean)) if clean else ""
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if self.skip:
+            if tag == self.skip_tag:
+                self.skip += 1
+            return
+        if tag in DROP_CONTENT_TAGS:
+            self.skip = 1
+            self.skip_tag = tag
+            return
+        if tag not in ALLOWED_TAGS:
+            return
+        self.parts.append("<%s%s>" % (tag, self._attrs(attrs)))
+
+    def handle_startendtag(self, tag, attrs):
+        tag = tag.lower()
+        if self.skip or tag in DROP_CONTENT_TAGS or tag not in ALLOWED_TAGS:
+            return
+        self.parts.append("<%s%s>" % (tag, self._attrs(attrs)))
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if self.skip:
+            if tag == self.skip_tag:
+                self.skip -= 1
+            return
+        if tag in ALLOWED_TAGS and tag not in VOID_TAGS:
+            self.parts.append("</%s>" % tag)
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
+
+    def handle_entityref(self, name):
+        if not self.skip:
+            self.parts.append("&%s;" % name)
+
+    def handle_charref(self, name):
+        if not self.skip:
+            self.parts.append("&#%s;" % name)
+
+    def handle_comment(self, data):
+        pass
+
+    def handle_decl(self, decl):
+        pass
+
+    def handle_pi(self, data):
+        pass
+
+    def unknown_decl(self, data):
+        pass
+
+    def result(self) -> str:
+        return "".join(self.parts)
+
+
+def _sanitize_html(fragment: str) -> str:
+    parser = _Sanitizer()
+    parser.feed(fragment)
+    parser.close()
+    return parser.result()
+
+
+def _md_library():
+    try:
+        import markdown  # type: ignore
+
+        return markdown
+    except ImportError:
+        return None
+
+
+_MD = _md_library()
+
+
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)$")
+_AUTOLINK_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*://\S+|[^ <>@]+@[^ <>@]+)$")
+
+
+def _escape_text(text: str) -> str:
+    """Escape HTML characters while preserving <https://> and <mailto> links."""
+    text = text.replace("&", "&amp;")
+    out = []
+    last = 0
+    for match in re.finditer(r"<([^<>]*)>", text):
+        out.append(text[last:match.start()].replace("<", "&lt;"))
+        inner = match.group(1)
+        if _AUTOLINK_RE.match(inner):
+            out.append(match.group(0))
+        else:
+            out.append("&lt;%s&gt;" % inner)
+        last = match.end()
+    out.append(text[last:].replace("<", "&lt;"))
+    return "".join(out)
+
+
+def _escape_line(line: str) -> str:
+    """Escape raw HTML on a line, leaving inline code spans untouched."""
+    parts = re.split(r"(`+[^`\n]*?`+)", line)
+    out = []
+    for part in parts:
+        if len(part) >= 2 and part.startswith("`") and part.endswith("`"):
+            out.append(part)
+        else:
+            out.append(_escape_text(part))
+    return "".join(out)
+
+
+def _neutralize_html(text: str) -> str:
+    """Escape raw HTML outside fenced code blocks.
+
+    Markdown would otherwise pass raw tags through, which can produce invalid
+    or unsafe HTML. Content inside fenced blocks is left alone so code samples
+    keep their angle brackets.
+    """
+    out = []
+    fence = ""
+    fence_len = 0
+    for line in text.splitlines(keepends=True):
+        match = _FENCE_RE.match(line.rstrip("\n"))
+        if not fence:
+            if match:
+                fence = match.group(1)[0]
+                fence_len = len(match.group(1))
+                out.append(line)
+            else:
+                out.append(_escape_line(line))
+            continue
+
+        out.append(line)
+        if (
+            match
+            and match.group(1)[0] == fence
+            and len(match.group(1)) >= fence_len
+            and not match.group(2).strip()
+        ):
+            fence = ""
+    return "".join(out)
+
+
+def render_markdown(text: str, breaks: bool = False) -> str:
+    """Render a message as HTML and sanitise the result.
+
+    Raw HTML is escaped before markdown rendering, and the rendered output is
+    run through an allowlist sanitiser. That keeps transcript content
+    (including untrusted tool output) from injecting scripts or event handlers.
+    """
+    source = _neutralize_html(text)
+
+    if _MD is not None:
+        extensions = ["fenced_code", "tables", "sane_lists"]
+        if breaks:
+            extensions.append("nl2br")
+        fragment = _MD.markdown(source, extensions=extensions)
+    elif shutil.which("pandoc"):
+        fmt = "gfm+hard_line_breaks" if breaks else "gfm"
+        proc = subprocess.run(
+            ["pandoc", "-f", fmt, "-t", "html", "--wrap=none"],
+            input=source,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode == 0:
+            fragment = proc.stdout
+        else:
+            fragment = "<pre>%s</pre>" % html.escape(text)
+    else:
+        fragment = "<pre>%s</pre>" % html.escape(text)
+
+    return _sanitize_html(fragment)
+
+
+# ---------- formatting helpers ---------------------------------------------
+
+
+def fmt_time(ms) -> str:
+    try:
+        return datetime.fromtimestamp(ms / 1000).strftime("%b %d, %Y %H:%M")
+    except (TypeError, ValueError, OSError):
+        return ""
+
+
+def fmt_clock(ms) -> str:
+    try:
+        return datetime.fromtimestamp(ms / 1000).strftime("%H:%M:%S")
+    except (TypeError, ValueError, OSError):
+        return ""
+
+
+def fmt_int(n) -> str:
+    try:
+        return "{:,}".format(int(n))
+    except (TypeError, ValueError):
+        return "0"
+
+
+def tool_summary(name: str, data) -> str:
+    if not isinstance(data, dict):
+        return ""
+    for key in ("command", "filePath", "file_path", "path", "pattern", "query", "url"):
+        val = data.get(key)
+        if isinstance(val, str) and val.strip():
+            first = val.strip().splitlines()[0]
+            return first if len(first) <= 90 else first[:87] + "..."
+    compact = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return compact if len(compact) <= 90 else compact[:87] + "..."
+
+
+def tool_output(state: dict) -> str:
+    parts = []
+    for item in state.get("content") or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "text":
+            parts.append(item.get("text") or "")
+        elif item.get("type") == "image":
+            parts.append("[image omitted]")
+    if not parts:
+        err = state.get("error")
+        if err:
+            parts.append(err if isinstance(err, str) else json.dumps(err, indent=2))
+    return "\n".join(parts).rstrip()
+
+
+def truncate(text: str, limit: int) -> tuple[str, bool]:
+    if limit <= 0 or len(text) <= limit:
+        return text, False
+    return text[:limit], True
+
+
+# ---------- HTML rendering --------------------------------------------------
+
+
+def render_tool(tool: dict, max_output: int) -> str:
+    name = tool.get("name") or "tool"
+    state = tool.get("state") or {}
+    status = state.get("status") or (state.get("metadata") or {}).get("status") or "done"
+
+    payload = state.get("input")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            pass
+    summary = tool_summary(name, payload)
+
+    if isinstance(payload, dict):
+        body = json.dumps(payload, indent=2, ensure_ascii=False)
+    elif payload is None:
+        body = ""
+    else:
+        body = str(payload)
+
+    out = tool_output(state)
+    out, out_cut = truncate(out, max_output)
+
+    rows = []
+    if body:
+        rows.append('<div class="tool-label">input</div><pre class="tool-io">%s</pre>' % html.escape(body))
+    if out:
+        rows.append(
+            '<div class="tool-label">output</div><pre class="tool-io">%s</pre>%s'
+            % (
+                html.escape(out),
+                '<div class="truncated">output truncated to %s characters</div>' % fmt_int(max_output)
+                if out_cut
+                else "",
+            )
+        )
+    if not rows:
+        rows.append('<div class="tool-label">no output</div>')
+
+    return (
+        '<details class="tool %s">'
+        '<summary><span class="tool-name">%s</span>'
+        '<span class="tool-preview">%s</span>'
+        '<span class="tool-status">%s</span></summary>'
+        '<div class="tool-body">%s</div>'
+        "</details>"
+        % (
+            html.escape(str(status)),
+            html.escape(name),
+            html.escape(summary),
+            html.escape(str(status)),
+            "".join(rows),
+        )
+    )
+
+
+def render_message(msg: dict, args) -> str:
+    mtype = msg.get("type")
+    ts = (msg.get("time") or {}).get("created")
+    stamp = '<span class="stamp">%s</span>' % fmt_clock(ts) if ts else ""
+
+    if mtype == "user":
+        files = msg.get("files") or []
+        extras = ""
+        if files:
+            extras = '<div class="files">%s</div>' % " ".join(
+                '<code>%s</code>' % html.escape(str(f)) for f in files
+            )
+        return (
+            '<div class="msg user">'
+            '<div class="msg-head"><span class="who">You</span>%s</div>'
+            '<div class="bubble md">%s</div>%s</div>'
+            % (stamp, render_markdown(msg.get("text") or "", breaks=True), extras)
+        )
+
+    if mtype == "assistant":
+        chunks = []
+        for item in msg.get("content") or []:
+            ctype = item.get("type")
+            if ctype == "reasoning" and not args.no_reasoning:
+                chunks.append(
+                    '<details class="reasoning"><summary>Reasoning</summary>'
+                    '<div class="md">%s</div></details>'
+                    % render_markdown(item.get("text") or "")
+                )
+            elif ctype == "tool" and not args.no_tools:
+                chunks.append(render_tool(item, args.max_output))
+            elif ctype == "text":
+                text = item.get("text") or ""
+                if text.strip():
+                    chunks.append('<div class="md">%s</div>' % render_markdown(text))
+        if not chunks:
+            return ""
+        model = (msg.get("model") or {}).get("id") or ""
+        who = "Assistant"
+        if model:
+            who += ' <span class="model">%s</span>' % html.escape(model)
+        return (
+            '<div class="msg assistant">'
+            '<div class="msg-head"><span class="who">%s</span>%s</div>%s</div>'
+            % (who, stamp, "".join(chunks))
+        )
+
+    return ""
+
+
+def render_html(data: dict, args) -> str:
+    info = data.get("info") or {}
+    messages = data.get("messages") or []
+
+    title = args.title or info.get("title") or "OpenCode transcript"
+    sid = info.get("id") or ""
+    created = fmt_time((info.get("time") or {}).get("created"))
+
+    tool_count = sum(
+        1
+        for m in messages
+        if m.get("type") == "assistant"
+        for c in (m.get("content") or [])
+        if isinstance(c, dict) and c.get("type") == "tool"
+    )
+    msg_count = sum(1 for m in messages if m.get("type") in ("user", "assistant"))
+
+    stats = []
+    if msg_count:
+        stats.append("%s messages" % fmt_int(msg_count))
+    if tool_count:
+        stats.append("%s tool calls" % fmt_int(tool_count))
+    tokens = info.get("tokens") or {}
+    token_total = sum(
+        int(tokens.get(k) or 0)
+        for k in ("input", "output", "reasoning")
+    ) + int((tokens.get("cache") or {}).get("read") or 0)
+    if token_total:
+        stats.append("%s tokens" % fmt_int(token_total))
+    cost = info.get("cost")
+    if cost:
+        stats.append("$%s" % ("%g" % cost))
+
+    location = (info.get("location") or {}).get("directory")
+    model = (info.get("model") or {}).get("id")
+
+    meta = []
+    if created:
+        meta.append(created)
+    if location:
+        meta.append(html.escape(location))
+    if model:
+        meta.append(html.escape(model))
+    meta.append(html.escape(sid) if sid else "")
+
+    body = []
+    for msg in messages:
+        chunk = render_message(msg, args)
+        if chunk:
+            body.append(chunk)
+    if not body:
+        body.append('<p class="empty">This session has no renderable messages.</p>')
+
+    generated = datetime.now().strftime("%b %d, %Y %H:%M")
+
+    return """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+{style}
+</style>
+</head>
+<body>
+<main>
+<header class="doc-head">
+  <h1>{title}</h1>
+  <div class="meta">{meta}</div>
+  <div class="stats">{stats}</div>
+</header>
+<section class="thread">
+{body}
+</section>
+<footer>Generated {generated} by the transcript skill</footer>
+</main>
+</body>
+</html>
+""".format(
+        title=html.escape(title),
+        meta=" · ".join(x for x in meta if x),
+        stats=" · ".join(stats),
+        body="\n".join(body),
+        generated=html.escape(generated),
+        style=CSS,
+    )
+
+
+CSS = r"""
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --text: #1b1d21;
+  --muted: #666b73;
+  --line: #e2e5ea;
+  --accent: #2f6feb;
+  --user-bg: #eaf1ff;
+  --code-bg: #1e222a;
+  --code-text: #e6e9ef;
+  --tool-bg: #f8f9fb;
+  --warn: #b3541e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a;
+    --panel: #1b1e24;
+    --text: #e4e7ec;
+    --muted: #9aa0a8;
+    --line: #2c313a;
+    --accent: #6ea0ff;
+    --user-bg: #1f2a3d;
+    --code-bg: #0d1014;
+    --code-text: #dbe1ea;
+    --tool-bg: #20242b;
+    --warn: #e08b57;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+}
+main { max-width: 900px; margin: 0 auto; padding: 32px 20px 64px; }
+.doc-head { margin-bottom: 28px; }
+.doc-head h1 { font-size: 1.55rem; line-height: 1.25; margin: 0 0 8px; }
+.meta, .stats { color: var(--muted); font-size: 0.86rem; }
+.stats { margin-top: 4px; }
+.thread { display: flex; flex-direction: column; gap: 18px; }
+.msg-head {
+  display: flex; align-items: baseline; gap: 10px;
+  font-size: 0.82rem; font-weight: 600; margin-bottom: 6px;
+}
+.who { letter-spacing: 0.01em; }
+.model { color: var(--muted); font-weight: 400; }
+.stamp { color: var(--muted); font-weight: 400; margin-left: auto; }
+.msg.user .bubble {
+  background: var(--user-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.files { margin-top: 6px; font-size: 0.82rem; color: var(--muted); }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0.55em 0; }
+.md h1, .md h2, .md h3, .md h4 {
+  line-height: 1.3; margin: 1.1em 0 0.45em;
+}
+.md h1 { font-size: 1.3rem; }
+.md h2 { font-size: 1.15rem; }
+.md h3 { font-size: 1.03rem; }
+.md ul, .md ol { padding-left: 1.5em; margin: 0.55em 0; }
+.md li { margin: 0.2em 0; }
+.md blockquote {
+  margin: 0.6em 0; padding: 0.1em 0.9em;
+  border-left: 3px solid var(--line); color: var(--muted);
+}
+.md a { color: var(--accent); }
+.md code {
+  font: 0.88em/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas,
+        "Liberation Mono", monospace;
+  background: rgba(127, 127, 127, 0.14);
+  padding: 0.12em 0.32em; border-radius: 4px;
+}
+.md pre, pre.tool-io {
+  background: var(--code-bg); color: var(--code-text);
+  border-radius: 8px; padding: 12px 14px; overflow: auto;
+  line-height: 1.45; max-height: 480px;
+}
+.md pre code {
+  background: none; padding: 0; color: inherit; font-size: 0.86rem;
+}
+.md table { border-collapse: collapse; margin: 0.7em 0; font-size: 0.92rem; }
+.md th, .md td { border: 1px solid var(--line); padding: 5px 9px; }
+.md th { background: rgba(127, 127, 127, 0.09); }
+.md img { max-width: 100%; }
+details { border-radius: 8px; }
+details.reasoning {
+  margin: 8px 0; font-size: 0.93rem; color: var(--muted);
+}
+details.reasoning summary {
+  cursor: pointer; font-size: 0.8rem; font-weight: 600;
+  color: var(--muted); user-select: none;
+}
+details.reasoning .md { margin-top: 8px; }
+details.tool {
+  margin: 9px 0; background: var(--tool-bg);
+  border: 1px solid var(--line); overflow: hidden;
+}
+details.tool > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center;
+  gap: 8px; padding: 7px 12px; font-size: 0.82rem; user-select: none;
+}
+details.tool > summary::-webkit-details-marker { display: none; }
+details.tool > summary::before {
+  content: "▸"; color: var(--muted); font-size: 0.72rem;
+  transition: transform 0.12s ease; transform-origin: center;
+}
+details.tool[open] > summary::before { transform: rotate(90deg); }
+.tool-name {
+  font: 600 0.8rem/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--accent); white-space: nowrap;
+}
+.tool-preview {
+  color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo,
+  Consolas, monospace; font-size: 0.76rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1; min-width: 0;
+}
+.tool-status {
+  color: var(--muted); font-size: 0.72rem; text-transform: uppercase;
+  letter-spacing: 0.04em; white-space: nowrap;
+}
+details.tool.error .tool-status { color: var(--warn); }
+.tool-body { border-top: 1px solid var(--line); padding: 4px 12px 10px; }
+.tool-label {
+  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); margin: 9px 0 4px;
+}
+pre.tool-io {
+  margin: 0; padding: 9px 11px; font-size: 0.78rem; max-height: 380px;
+}
+.truncated { color: var(--warn); font-size: 0.75rem; margin-top: 4px; }
+.empty { color: var(--muted); font-style: italic; }
+footer {
+  margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 0.75rem;
+}
+@media print {
+  body { background: #fff; }
+  main { max-width: none; }
+  details.tool, .md pre { break-inside: avoid; }
+}
+"""
+
+
+# ---------- main ------------------------------------------------------------
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(
+        description="Render an OpenCode conversation as a standalone HTML file."
+    )
+    ap.add_argument("session", nargs="?", help="session ID (default: current or newest)")
+    ap.add_argument("--out", "-o", metavar="PATH",
+                    help="output path, or '-' for stdout")
+    ap.add_argument("--title", help="override the document title")
+    ap.add_argument("--sanitize", action="store_true", help="redact sensitive content")
+    ap.add_argument("--no-tools", action="store_true", help="omit tool calls")
+    ap.add_argument("--no-reasoning", action="store_true", help="omit reasoning")
+    ap.add_argument("--max-output", type=int, default=20000, metavar="N",
+                    help="tool output characters to keep (default: 20000)")
+    ap.add_argument("--open", action="store_true", help="open the file when done")
+    args = ap.parse_args()
+
+    sid = resolve_session(args.session)
+    data = export_session(sid, args.sanitize)
+    document = render_html(data, args)
+
+    if args.out == "-":
+        try:
+            sys.stdout.write(document)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            # The reader (e.g. `head`) closed early; exit quietly.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return
+
+    if args.out:
+        path = Path(args.out).expanduser()
+    else:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        short = (data.get("info") or {}).get("id", sid)[-8:]
+        path = Path.cwd() / ("transcript-%s-%s.html" % (stamp, short))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(document, encoding="utf-8")
+    print(path)
+
+    if args.open:
+        opener = shutil.which("xdg-open") or shutil.which("open")
+        if opener:
+            subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    main()
