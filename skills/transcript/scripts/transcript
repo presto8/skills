@@ -346,24 +346,92 @@ def fmt_int(n) -> str:
 
 
 def fmt_compact(n) -> str:
-    """Format a large count compactly: 1,234 -> 1.2K, 8,942,036 -> 8.9M."""
+    """Format a large count compactly: 1,234 -> 1.2K, 8,942,036 -> 8.9M.
+
+    Truncates rather than rounds so a value never gets bumped to a coarser
+    magnitude (9.96M should not read as 10M).
+    """
     try:
         value = float(n)
     except (TypeError, ValueError):
         return "0"
     units = [("T", 1e12), ("B", 1e9), ("M", 1e6), ("K", 1e3)]
-    for index, (suffix, size) in enumerate(units):
+    for suffix, size in units:
         if value < size:
             continue
-        scaled = value / size
+        scaled = int(value / size * 10) / 10.0
         text = "%.1f" % scaled
-        if text == "1000.0" and index > 0:
-            suffix, size = units[index - 1]
-            text = "%.1f" % (value / size)
         if text.endswith(".0"):
             text = text[:-2]
         return text + suffix
     return fmt_int(int(value))
+
+
+SECRET_PATTERNS = [
+    (
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+            re.S,
+        ),
+        "[redacted private key]",
+    ),
+    (
+        re.compile(
+            r"(?i)(\b[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key"
+            r"|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?)"
+            r"[A-Za-z0-9_.-]*[\"']?\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]{6,})"
+        ),
+        r"\1[redacted]",
+    ),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[redacted github token]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[redacted github token]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"), "[redacted api key]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), "[redacted slack token]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[redacted aws key]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "[redacted google key]"),
+    (
+        re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+        "[redacted jwt]",
+    ),
+    (
+        re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{10,}"),
+        r"\1[redacted]",
+    ),
+    (
+        re.compile(
+            r"(?i)(\bauthorization\s*[:=]\s*)(?:\w+\s+)?[A-Za-z0-9._~+/=-]{8,}"
+        ),
+        r"\1[redacted]",
+    ),
+    (re.compile(r"(?i)(\b(?:set-)?cookie\s*:\s*)[^\n]+"), r"\1[redacted]"),
+    (
+        re.compile(r"(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)", re.I),
+        r"\1[redacted]\3",
+    ),
+]
+
+HOME_PATH = re.compile(r"(?<![\w.])/(?:home|Users)/[^/\s\"'`]+")
+WINDOWS_HOME = re.compile(r"(?i)\b[A-Z]:\\Users\\[^\\\s\"']+")
+
+
+def scrub_text(text: str) -> str:
+    """Best-effort removal of credentials and home paths for shared transcripts."""
+    for pattern, replacement in SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    text = HOME_PATH.sub("~", text)
+    text = WINDOWS_HOME.sub("~", text)
+    return text
+
+
+def scrub_data(value):
+    """Recursively scrub every string in the exported session data."""
+    if isinstance(value, str):
+        return scrub_text(value)
+    if isinstance(value, list):
+        return [scrub_data(item) for item in value]
+    if isinstance(value, dict):
+        return {key: scrub_data(item) for key, item in value.items()}
+    return value
 
 
 def fmt_duration(ms) -> str:
@@ -582,22 +650,28 @@ def render_assistant_turn(msgs: list, args) -> str:
 
     if activity_slot >= 0 and (reasoning_items or tool_items):
         line, failed = activity_line(msgs, reasoning_items, tool_items)
-        details = []
-        for kind, payload in elements:
-            if kind == "reasoning":
-                details.append(
-                    '<details class="reasoning"><summary>Reasoning</summary>'
-                    '<div class="md">%s</div></details>'
-                    % render_markdown(payload.get("text") or "")
-                )
-            elif kind == "tool":
-                details.append(render_tool(payload, args.max_output))
-        if details:
+        if args.variant == "share":
             parts[activity_slot] = (
-                '<details class="activity%s"><summary>%s</summary>'
-                '<div class="activity-body">%s</div></details>'
-                % (" failed" if failed else "", html.escape(line), "".join(details))
+                '<div class="activity-summary%s">%s</div>'
+                % (" failed" if failed else "", html.escape(line))
             )
+        else:
+            details = []
+            for kind, payload in elements:
+                if kind == "reasoning":
+                    details.append(
+                        '<details class="reasoning"><summary>Reasoning</summary>'
+                        '<div class="md">%s</div></details>'
+                        % render_markdown(payload.get("text") or "")
+                    )
+                elif kind == "tool":
+                    details.append(render_tool(payload, args.max_output))
+            if details:
+                parts[activity_slot] = (
+                    '<details class="activity%s"><summary>%s</summary>'
+                    '<div class="activity-body">%s</div></details>'
+                    % (" failed" if failed else "", html.escape(line), "".join(details))
+                )
 
     chunks = [p for p in parts if p]
     if not chunks:
@@ -838,6 +912,14 @@ details.activity > summary::before {
 }
 details.activity[open] > summary::before { color: var(--accent); }
 details.activity.failed > summary { color: var(--warn); }
+.activity-summary {
+  display: flex; align-items: center; gap: 8px;
+  margin: 2px 0 10px; color: var(--muted); font-size: 0.82rem;
+}
+.activity-summary::before {
+  content: "⋮"; color: var(--muted); font-size: 1rem; line-height: 1;
+}
+.activity-summary.failed { color: var(--warn); }
 .activity-body {
   margin: 8px 0 4px 14px; padding-left: 12px;
   border-left: 2px solid var(--line);
@@ -906,6 +988,10 @@ def main() -> None:
                     help="output path, or '-' for stdout")
     ap.add_argument("--title", help="override the document title")
     ap.add_argument("--sanitize", action="store_true", help="redact sensitive content")
+    ap.add_argument("--variant", choices=["archive", "share"], default="archive",
+                    help="archive (default) keeps expandable reasoning/tool "
+                         "details; share shows only the activity line and "
+                         "scrubs credentials")
     ap.add_argument("--activity", choices=["full", "line", "none"], default=None,
                     help="show reasoning and tool calls as a one-line summary "
                          "(line, default), as full detail blocks (full), or not "
@@ -920,8 +1006,13 @@ def main() -> None:
     if args.activity is None:
         args.activity = "none" if (args.no_tools and args.no_reasoning) else "line"
 
+    if args.variant == "share" and args.activity == "full":
+        ap.error("--variant share cannot include --activity full; use --variant archive")
+
     sid = resolve_session(args.session)
-    data = export_session(sid, args.sanitize)
+    data = export_session(sid, args.sanitize or args.variant == "share")
+    if args.variant == "share":
+        data = scrub_data(data)
     document = render_html(data, args)
 
     if args.out == "-":
