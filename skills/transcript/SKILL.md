@@ -31,9 +31,11 @@ scripts/transcript --out -
 - A header with the session title, date, working directory, model, session ID,
   and message/tool/token totals.
 - User messages as bubbles; assistant replies with rendered Markdown.
-- Tool calls in collapsible blocks showing the input and output, with a
-  one-line preview in the summary (command, file path, etc.).
-- Assistant reasoning in separate collapsible blocks.
+- A one-line activity summary per assistant turn — thinking time, tool calls
+  by name, and total duration, e.g.
+  `Thought 6s · 4 tool calls (shell ×3, read ×1) · 12s`. The line is
+  collapsible: opening it reveals the full reasoning and tool call details.
+  Failed tool calls turn the line orange.
 - Light/dark styling that follows the reader's OS setting, plus print styles.
 
 The document has **no external dependencies** — CSS is inline and Markdown is
@@ -47,10 +49,15 @@ an email or opened anywhere.
 | `--out PATH` | Output file, or `-` for stdout |
 | `--title TEXT` | Override the document title |
 | `--sanitize` | Ask `opencode session export` to redact sensitive transcript/file data |
-| `--no-tools` | Omit tool calls |
-| `--no-reasoning` | Omit reasoning blocks |
+| `--activity MODE` | `line` (default) shows the one-line summary; `full` expands reasoning and tool calls as detail blocks; `none` hides them |
+| `--no-tools` | Omit tool calls (and tool counts in the summary line) |
+| `--no-reasoning` | Omit reasoning (and thinking time in the summary line) |
 | `--max-output N` | Tool output characters to keep (default 20000) |
 | `--open` | Open the result in the default browser |
+
+Passing both `--no-tools` and `--no-reasoning` is the same as
+`--activity none`. Use `--activity full` when the reader needs the exact
+commands and outputs.
 
 The positional argument is a session ID; omit it to use the current session,
 falling back to the newest session in the project when run outside a session.

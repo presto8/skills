@@ -345,6 +345,61 @@ def fmt_int(n) -> str:
         return "0"
 
 
+def fmt_duration(ms) -> str:
+    try:
+        secs = max(0.0, float(ms) / 1000.0)
+    except (TypeError, ValueError):
+        return ""
+    if secs < 10:
+        return "%.1fs" % secs
+    if secs < 60:
+        return "%ds" % round(secs)
+    minutes = int(secs // 60)
+    rest = int(round(secs - minutes * 60))
+    if rest == 60:
+        minutes += 1
+        rest = 0
+    return "%dm %ds" % (minutes, rest) if rest else "%dm" % minutes
+
+
+def item_ms(item) -> float:
+    t = item.get("time") or {}
+    start, end = t.get("created"), t.get("completed")
+    if isinstance(start, (int, float)) and isinstance(end, (int, float)):
+        return max(0, end - start)
+    return 0
+
+
+def tool_status(tool) -> str:
+    state = tool.get("state") or {}
+    return str(
+        state.get("status") or (state.get("metadata") or {}).get("status") or "done"
+    )
+
+
+def activity_line(msg: dict, reasoning: list, tools: list) -> tuple[str, bool]:
+    """Build the one-line summary shown instead of full reasoning/tool blocks."""
+    parts = []
+    if reasoning:
+        spent = fmt_duration(sum(item_ms(item) for item in reasoning))
+        parts.append("Thought " + spent if spent else "Thought")
+    if tools:
+        counts: dict[str, int] = {}
+        for tool in tools:
+            name = tool.get("name") or "tool"
+            counts[name] = counts.get(name, 0) + 1
+        label = "tool call" if len(tools) == 1 else "tool calls"
+        detail = ", ".join("%s ×%d" % (n, c) for n, c in counts.items())
+        parts.append("%d %s (%s)" % (len(tools), label, detail))
+    tinfo = msg.get("time") or {}
+    start, end = tinfo.get("created"), tinfo.get("completed")
+    total = fmt_duration(end - start) if isinstance(start, (int, float)) and isinstance(end, (int, float)) else ""
+    if total:
+        parts.append(total)
+    failed = sum(1 for tool in tools if tool_status(tool).lower() in ("error", "failed"))
+    return " · ".join(parts), failed > 0
+
+
 def tool_summary(name: str, data) -> str:
     if not isinstance(data, dict):
         return ""
@@ -458,21 +513,63 @@ def render_message(msg: dict, args) -> str:
         )
 
     if mtype == "assistant":
-        chunks = []
+        parts = []
+        reasoning_items = []
+        tool_items = []
+        activity_slot = -1
+
         for item in msg.get("content") or []:
             ctype = item.get("type")
-            if ctype == "reasoning" and not args.no_reasoning:
-                chunks.append(
+            if ctype == "reasoning":
+                if args.no_reasoning or args.activity == "none":
+                    continue
+                block = (
                     '<details class="reasoning"><summary>Reasoning</summary>'
                     '<div class="md">%s</div></details>'
                     % render_markdown(item.get("text") or "")
                 )
-            elif ctype == "tool" and not args.no_tools:
-                chunks.append(render_tool(item, args.max_output))
+                if args.activity == "full":
+                    parts.append(block)
+                else:
+                    if activity_slot < 0:
+                        activity_slot = len(parts)
+                        parts.append("")
+                    reasoning_items.append(item)
+            elif ctype == "tool":
+                if args.no_tools or args.activity == "none":
+                    continue
+                block = render_tool(item, args.max_output)
+                if args.activity == "full":
+                    parts.append(block)
+                else:
+                    if activity_slot < 0:
+                        activity_slot = len(parts)
+                        parts.append("")
+                    tool_items.append(item)
             elif ctype == "text":
                 text = item.get("text") or ""
                 if text.strip():
-                    chunks.append('<div class="md">%s</div>' % render_markdown(text))
+                    parts.append('<div class="md">%s</div>' % render_markdown(text))
+
+        if activity_slot >= 0:
+            line, failed = activity_line(msg, reasoning_items, tool_items)
+            details = []
+            for item in reasoning_items:
+                details.append(
+                    '<details class="reasoning"><summary>Reasoning</summary>'
+                    '<div class="md">%s</div></details>'
+                    % render_markdown(item.get("text") or "")
+                )
+            for item in tool_items:
+                details.append(render_tool(item, args.max_output))
+            if details:
+                parts[activity_slot] = (
+                    '<details class="activity%s"><summary>%s</summary>'
+                    '<div class="activity-body">%s</div></details>'
+                    % (" failed" if failed else "", html.escape(line), "".join(details))
+                )
+
+        chunks = [p for p in parts if p]
         if not chunks:
             return ""
         model = (msg.get("model") or {}).get("id") or ""
@@ -679,6 +776,24 @@ details.reasoning summary {
   color: var(--muted); user-select: none;
 }
 details.reasoning .md { margin-top: 8px; }
+details.activity { margin: 2px 0 10px; }
+details.activity > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center;
+  gap: 8px; padding: 2px 0; color: var(--muted); font-size: 0.82rem;
+  user-select: none;
+}
+details.activity > summary::-webkit-details-marker { display: none; }
+details.activity > summary::before {
+  content: "▸"; color: var(--muted); font-size: 0.72rem;
+  transition: transform 0.12s ease; transform-origin: center;
+}
+details.activity[open] > summary::before { transform: rotate(90deg); }
+details.activity.failed > summary { color: var(--warn); }
+.activity-body {
+  margin: 8px 0 4px 14px; padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.activity-body > details:first-child { margin-top: 0; }
 details.tool {
   margin: 9px 0; background: var(--tool-bg);
   border: 1px solid var(--line); overflow: hidden;
@@ -742,12 +857,19 @@ def main() -> None:
                     help="output path, or '-' for stdout")
     ap.add_argument("--title", help="override the document title")
     ap.add_argument("--sanitize", action="store_true", help="redact sensitive content")
+    ap.add_argument("--activity", choices=["full", "line", "none"], default=None,
+                    help="show reasoning and tool calls as a one-line summary "
+                         "(line, default), as full detail blocks (full), or not "
+                         "at all (none)")
     ap.add_argument("--no-tools", action="store_true", help="omit tool calls")
     ap.add_argument("--no-reasoning", action="store_true", help="omit reasoning")
     ap.add_argument("--max-output", type=int, default=20000, metavar="N",
                     help="tool output characters to keep (default: 20000)")
     ap.add_argument("--open", action="store_true", help="open the file when done")
     args = ap.parse_args()
+
+    if args.activity is None:
+        args.activity = "none" if (args.no_tools and args.no_reasoning) else "line"
 
     sid = resolve_session(args.session)
     data = export_session(sid, args.sanitize)
