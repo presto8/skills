@@ -1,0 +1,73 @@
+# Skills
+
+A collection of [Agent Skills](https://skills.sh) I use and maintain. Each
+skill lives in its own directory under [`skills/`](skills/) with a `SKILL.md`
+that tells an agent when and how to use it.
+
+## Available skills
+
+### [Transcript](skills/transcript/)
+
+Save the current OpenCode conversation as a polished, standalone HTML file.
+It renders user and assistant messages, groups each turn's reasoning and tool
+calls into a single collapsible activity line
+(`⋮ Thought for 6s · 4 tool calls (shell ×3, read ×1) · 12.4s`), and needs no
+network or CDN at read time.
+
+Two variants make it useful for both sharing and auditing:
+
+- `--variant share` keeps only the summary lines and applies a best-effort
+  credential scrub (tokens, auth headers, password assignments, URL
+  credentials, private keys, home paths).
+- `--variant archive` keeps everything and lets the activity line expand to
+  the full reasoning and tool inputs/outputs.
+
+Requires the `opencode` CLI; Markdown rendering uses Python `markdown` or
+`pandoc` when available.
+
+### [Share](skills/share/)
+
+Upload text, a snippet, a log, or a file to a pastebin and return a shareable
+link. Defaults to the self-hosted MicroBin instance at `paste.justfoo.com`;
+any MicroBin-compatible server can be used with `PASTEBIN_URL` / `--server`.
+
+Supports inline text (readable at the link), `--file` attachments, privacy
+levels from `unlisted` (default) through `private`/`secret`, expiration, and
+burn-after-read. The uploader password comes from `PASTEBIN_PASSWORD` (or
+`PASTE_JUSTFOO_PASSWORD`) and is never stored in the repository.
+
+### [Command Code Usage](skills/commandcode-usage/)
+
+Report the Command Code plan, monthly credits, and the rolling 5-hour and
+weekly usage windows by calling the account API directly. Prints a compact
+status block by default, with `--json` for machine-readable output and
+`--short` for one line per meter.
+
+Reads the API key from `~/.commandcode/auth.json` (or
+`COMMAND_CODE_API_KEY`) and includes burn-rate projections on request.
+
+## Installing
+
+```sh
+npx skills add presto8/skills
+```
+
+Or clone the repository and point your agent at the specific skill directory:
+
+```sh
+git clone git@github.com:presto8/skills.git
+```
+
+## Layout
+
+```text
+skills/
+  <skill-name>/
+    SKILL.md        # frontmatter + instructions
+    scripts/        # optional executables
+```
+
+## License
+
+Prose is licensed under [CC BY 4.0](LICENSE-CC-BY-4.0); scripts and other code
+are [GPL-3.0-only](LICENSE-GPL-3.0). See [LICENSE](LICENSE) for the split.
