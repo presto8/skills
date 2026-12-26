@@ -6,6 +6,15 @@ that tells an agent when and how to use it.
 
 ## Available skills
 
+### [Bin Helper Scripts](skills/bin-helper-scripts/)
+
+Design and audit repo-local `bin/` helper scripts that replace repetitive,
+confirmation-prompting agent shell commands (`curl` + inline JSON, ad-hoc
+cleanup, multi-step probes) with path-jailed, allowlisted executables. Enforces
+`Path.resolve().relative_to(...)` filesystem jails, separation of routine
+bookkeeping from high-impact actions, safe credential handling, and same-PR
+`AGENTS.md` + allowlist wiring. Pure instruction skill.
+
 ### [GitHub PR Workflow](skills/github-pr-workflow/)
 
 Standardize GitHub repository setup (rebase-only merges, protected `main`) and
