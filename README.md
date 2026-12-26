@@ -6,6 +6,16 @@ that tells an agent when and how to use it.
 
 ## Available skills
 
+### [GitHub PR Workflow](skills/github-pr-workflow/)
+
+Standardize GitHub repository setup (rebase-only merges, protected `main`) and
+agent PR discipline: keep the main checkout on `main` and do all branch work in
+`$XDG_RUNTIME_DIR/<repo>-work/<slug>` worktrees, omit AI attribution from
+commits and PRs, require explicit per-PR merge authorization, run a post-merge
+sweep against remaining open PRs, and restrict autonomous rebases to same-day
+PRs with explicit `--force-with-lease=<branch>:<old-sha>`. Pure instruction
+skill; uses `git` and `gh`.
+
 ### [Decision Codes](skills/decision-codes/)
 
 Label every choice an agent offers with a session-stable two-letter code
