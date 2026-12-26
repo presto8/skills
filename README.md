@@ -6,6 +6,15 @@ that tells an agent when and how to use it.
 
 ## Available skills
 
+### [Plan Tracker](skills/plan-tracker/)
+
+Track planned work in a git-backed `plan/` directory indexed by
+`plan/0-backlog` instead of an external issue tracker. Covers automatic pickup
+of untracked user drop-in notes, byte-for-byte copy verification, targeted
+index edits, verifying user decisions against code before recording them, and
+archiving completed notes to `plan/done/` without dangling references. Pure
+instruction skill.
+
 ### [Bin Helper Scripts](skills/bin-helper-scripts/)
 
 Design and audit repo-local `bin/` helper scripts that replace repetitive,
