@@ -6,6 +6,18 @@ that tells an agent when and how to use it.
 
 ## Available skills
 
+### [Decision Codes](skills/decision-codes/)
+
+Label every choice an agent offers with a session-stable two-letter code
+(`[AA]`, `[AB]`, … through `[ZZ]`, skipping reserved `[ND]`) directly in inline
+chat text — never via modal interactive question tools. Users can reply with
+just the code instead of prose, or type `nd` to pull the next pending decision.
+
+Codes are never reused for a different or modified option, reset explicitly to
+`[AA]` after context compaction, and require pre-action state revalidation
+before executing stateful or irreversible actions such as merging a PR. Pure
+instruction skill; no bundled script or external CLI required.
+
 ### [Transcript](skills/transcript/)
 
 Save the current OpenCode conversation as a polished, standalone HTML file.
