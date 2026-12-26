@@ -27,14 +27,14 @@ Codes are unique and stable for the entire session, never per message:
 - **Alphabetical sequence:** Take the next unused code in plain alphabetical order: `[AA]`, `[AB]`, `[AC]` … `[AZ]`, then `[BA]`, `[BB]` … `[BZ]`, and so on through `[ZZ]`. Never invent mnemonic codes (like `[WK]`/`[WD]`).
 - **Skip reserved `[ND]`:** Never assign `[ND]` as an option code. After `[NC]`, the next code is `[NE]`.
 - **Past `[ZZ]`:** Stop and ask the user how to proceed.
-- **Never reuse for a different option:** Even after an option is answered, declined, or dropped, its code is spent.
-- **Identical re-offer only:** An option that comes up again may keep its earlier code only if it is completely identical — same action, same target, same scope, same consequences. If anything about it changed, assign a new unused code.
+- **Never reuse for a different option:** Once a code is assigned, it can never be reassigned to any different or modified option, even after the original option is answered, declined, or dropped.
+- **Identical re-offer only:** If the exact same option comes up again (same action, same target, same scope, same consequences — and still applicable, not already done), it may reuse its earlier code. If anything about it changed, assign a new unused code.
 - **Stale or superseded codes:** If the user replies with a code whose option no longer applies (already done, superseded, or its premise changed), say what changed and ask. Do not act on it.
 - **Compaction and new sessions:** After a context compaction, codes reset to `[AA]`. Explicitly announce the reset in the first message that uses codes again. Any code from before the compaction is void — if the user replies with one, say it predates the compaction and ask what they meant. A new session also starts at `[AA]`.
 
 ## Next Decision (`nd`) & Idle Surfacing
 
-- When the user types `nd` (any case), treat it as **"next decision"** and present the next pending decision needing their input. Reserve `[ND]` exclusively for this shorthand.
+- When the user types `nd` (any case, with or without brackets, e.g. `nd`, `ND`, `[ND]`), treat it as **"next decision"** and present the next pending decision needing their input. If no decision is pending, say so plainly — do not invent one or imply pending work. Reserve `[ND]` exclusively for this shorthand.
 - When all current tasks are finished and you would otherwise wait, proactively present the next pending decision needing the user's input, if one exists.
 - Never imply background work is complete while it is still running.
 
