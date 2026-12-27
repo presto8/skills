@@ -49,6 +49,18 @@ Format every action option with its code first, then the action and target, then
 - Never write a bare `[AC] Merge PR #412` or `[AC] Merge it`, even if the target was described in the paragraph right above.
 - **Omit passive default / no-op options.** Do not offer `[AD] Leave PR #412 open` alongside a merge code. Leaving an unmerged PR open (or doing nothing) is the default when the user does not pick the action code and needs no code.
 
+## Example
+
+```text
+The login test fails on an expired token. Two ways to fix it:
+
+[AA] Reject expired tokens in parse_session (small change; the existing retry path stays as is)
+[AB] Refresh the token before parsing (fixes the login flow end to end; touches the auth client)
+```
+
+The user replies `ab`. Treat that as choosing `[AB]` and carry out the token
+refresh — no need to ask them to restate it.
+
 ## State-Revalidated Action Codes
 
 When a code authorizes a stateful or irreversible action (merging a PR, deploying, deleting data, publishing a release), the code remains valid **only** while the underlying state has not drifted since you offered it.
