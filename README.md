@@ -56,6 +56,16 @@ Codes are never reused for a different or modified option, reset explicitly to
 before executing stateful or irreversible actions such as merging a PR. Pure
 instruction skill; no bundled script or external CLI required.
 
+### [CalVer Versioning](skills/calver-versioning/)
+
+Version a project with date-based versions (`YYYY.M.D[.N]`), backed by a
+single manifest (`pyproject.toml`, `package.json`, `Cargo.toml`, or a plain
+`VERSION` file) that packaging and runtime `--version` outputs read instead of
+duplicating the string. Covers same-day increments, formatting-preserving bump
+scripts with dry-run and guard rails, annotated `v<version>` tags, and tagging
+after rebase-merge on protected `main` branches. Pure instruction skill; no
+bundled script required.
+
 ### [Transcript](skills/transcript/)
 
 Save the current OpenCode conversation as a polished, standalone HTML file.
