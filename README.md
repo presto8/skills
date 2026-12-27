@@ -6,6 +6,16 @@ that tells an agent when and how to use it.
 
 ## Available skills
 
+### [Agent Delegation](skills/agent-delegation/)
+
+Coordinate background subagents and parallel worktree waves without model
+drift or shared-file conflicts. Maps each parent model family (Gemini,
+Anthropic, DeepSeek, GPT) to its single worker tier on the same provider,
+isolates each worker in its own worktree/branch, keeps shared index files
+(`AGENTS.md`, `plan/0-backlog`) off-limits to workers for central
+reconciliation, and enforces honest background status reporting. Pure
+instruction skill.
+
 ### [Plan Tracker](skills/plan-tracker/)
 
 Track planned work in a git-backed `plan/` directory indexed by
