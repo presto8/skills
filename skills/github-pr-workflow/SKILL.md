@@ -44,7 +44,11 @@ Add `required_status_checks` or `required_pull_request_reviews` if the repositor
 - Create every branch in its own worktree under `$XDG_RUNTIME_DIR/<repo>-work/<slug>` (falling back to a temp directory outside the main checkout only if `$XDG_RUNTIME_DIR` is unset):
   ```sh
   WT="${XDG_RUNTIME_DIR:-/tmp}/$(basename "$PWD")-work/<slug>"
-  git worktree add -b <branch> "$WT" origin/main
+  git worktree add --no-track -b <branch> "$WT" origin/main
+  ```
+- **Never let a feature branch track `origin/main`.** With `push.default=tracking`, a plain `git push` then targets `main` and bypasses the PR flow. `--no-track` prevents this; push new branches with an explicit refspec:
+  ```sh
+  git push -u origin <branch>:refs/heads/<branch>
   ```
 - Put throwaway files (conflict dumps, JSON payloads, one-off scripts) under `$XDG_RUNTIME_DIR/<repo>-work` as well, not in `/tmp` or the main checkout.
 
@@ -148,6 +152,7 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 ## Red Flags — STOP
 
 - Checking out a feature branch or resolving conflicts in the main checkout.
+- Creating a worktree branch that tracks `origin/main` (use `--no-track`), or pushing to `main` directly.
 - Adding `Co-Authored-By:` or a "Generated with …" footer to a commit or PR.
 - Merging a PR because CI passed, review approved, or the user said `go` / `looks good`.
 - Treating a bare `merge` as authorization when the prior message listed multiple PRs.
