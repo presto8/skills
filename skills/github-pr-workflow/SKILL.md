@@ -57,7 +57,7 @@ Add `required_status_checks` or `required_pull_request_reviews` if the repositor
 - **No AI attribution:** Never add `Co-Authored-By:` lines for any agent or model to commit messages, and never add "Generated with …" or any other agent/model attribution footer to PR descriptions, regardless of tool defaults.
 - **PR summaries in messages:** Always pair every PR number in user-facing messages with a brief parenthetical summary of what it changes — e.g., `PR #42 (retry transient 502s in HTTP client)`. Never state a bare PR number or status without that summary.
 - **PR links:** Whenever giving a link to a PR, use the `/files` URL (e.g., `https://github.com/<owner>/<repo>/pull/<n>/files`) so the user goes directly to the files changed view.
-- **UI/UX changes in PRs:** If a PR contains a change in UI/UX, show before/after examples (e.g., screenshots, terminal output, or markup/layout snippets) in the PR summary.
+- **UI/UX changes in PRs:** If a PR contains a change in UI/UX, show before/after examples (e.g., screenshots, terminal output, or markup/layout snippets) in the GitHub PR overview.
 
 ## Merging
 
@@ -147,7 +147,7 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 | Branch work | Always in `$XDG_RUNTIME_DIR/<repo>-work/<slug>`; main checkout stays on `main` |
 | Commits & PRs | No `Co-Authored-By:` or "Generated with …" AI attribution |
 | Mentioning a PR | Always `PR #<n> (<short summary>)`; link to `.../pull/<n>/files` |
-| UI/UX PRs | Include before/after examples in the PR summary |
+| UI/UX PRs | Include before/after examples in the GitHub PR overview |
 | Merging | User's explicit per-PR directive in current message; `gh pr merge <n> --rebase` |
 | Post-merge | Fast-forward `main`, remove worktree & branch, `merge-tree` check all open PRs |
 | Auto-rebase | Only if `createdAt` is today in host's local IANA timezone; explicit `--force-with-lease=<branch>:<old-sha>` |
@@ -164,4 +164,4 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 - Pushing a rebased branch with `git push --force` instead of `--force-with-lease=<branch>:<old-sha>`.
 - Mentioning `PR #42` without its parenthetical summary.
 - Linking to a PR without `/files` (always use `.../pull/<n>/files`).
-- Opening a PR with UI/UX changes without before/after examples in the PR summary.
+- Opening a PR with UI/UX changes without before/after examples in the GitHub PR overview.
