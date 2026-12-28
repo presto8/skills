@@ -56,6 +56,7 @@ Add `required_status_checks` or `required_pull_request_reviews` if the repositor
 
 - **No AI attribution:** Never add `Co-Authored-By:` lines for any agent or model to commit messages, and never add "Generated with …" or any other agent/model attribution footer to PR descriptions, regardless of tool defaults.
 - **PR summaries in messages:** Always pair every PR number in user-facing messages with a brief parenthetical summary of what it changes — e.g., `PR #42 (retry transient 502s in HTTP client)`. Never state a bare PR number or status without that summary.
+- **PR links:** Whenever giving a link to a PR, use the `/files` URL (e.g., `https://github.com/<owner>/<repo>/pull/<n>/files`) so the user goes directly to the files changed view.
 
 ## Merging
 
@@ -144,7 +145,7 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 | Repo setup | Rebase-only (`allow_rebase_merge=true`, merge & squash disabled), `main` protected |
 | Branch work | Always in `$XDG_RUNTIME_DIR/<repo>-work/<slug>`; main checkout stays on `main` |
 | Commits & PRs | No `Co-Authored-By:` or "Generated with …" AI attribution |
-| Mentioning a PR | Always `PR #<n> (<short summary>)` |
+| Mentioning a PR | Always `PR #<n> (<short summary>)`; link to `.../pull/<n>/files` |
 | Merging | User's explicit per-PR directive in current message; `gh pr merge <n> --rebase` |
 | Post-merge | Fast-forward `main`, remove worktree & branch, `merge-tree` check all open PRs |
 | Auto-rebase | Only if `createdAt` is today in host's local IANA timezone; explicit `--force-with-lease=<branch>:<old-sha>` |
@@ -160,3 +161,4 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 - Rebasing an older PR (opened before today in host local time) without asking, or comparing `createdAt` in UTC.
 - Pushing a rebased branch with `git push --force` instead of `--force-with-lease=<branch>:<old-sha>`.
 - Mentioning `PR #42` without its parenthetical summary.
+- Linking to a PR without `/files` (always use `.../pull/<n>/files`).
