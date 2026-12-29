@@ -39,7 +39,7 @@ One-time repo bootstrap that adds the user's cross-repo skill pointers to a repo
 - Lives at `skills/setup-presto-style/SKILL.md`; frontmatter `name: setup-presto-style` matches the directory name (lowercase letters/digits/hyphens, ≤64 chars).
 - `description` is concise, user-invoked; `disable-model-invocation: true` like the other `setup-*` skills.
 - `README.md` updated with a synopsis matching existing skill synopses.
-- Verified with `writing-skills` TDD: RED baseline → GREEN skill → REFACTOR loopholes.
+- Verified with `tdd` and `writing-for-agents`: RED baseline → GREEN skill → REFACTOR loopholes.
 - Block wording matches the existing `fig`/`fileguardian` blocks verbatim.
 
 ## Approaches Considered
