@@ -13,6 +13,10 @@ Add the repo's pointer declarations for two cross-repo skills:
 
 This skill assumes `presto8/skills` is already installed in the agent runtime and only writes the repo's declaration. It is pointer-only: it does not install skills or change GitHub repository settings. It is prompt-driven, not a deterministic script: explore, show what you found and the exact edit, confirm with the user, then write.
 
+## Skill Stack Advice
+
+Advise the user to start with the Matt Pocock engineering skills (`grill-with-docs`, `to-spec`, `to-tickets`, `implement`, `tdd`, `code-review`, `pr`) and switch to superpowers skills only if a task needs something those flows don't cover. The two pointers this skill adds (`decision-codes` and `github-pr-workflow`) apply either way.
+
 ## Process
 
 ### 1. Explore
