@@ -56,6 +56,17 @@ Codes are never reused for a different or modified option, reset explicitly to
 before executing stateful or irreversible actions such as merging a PR. Pure
 instruction skill; no bundled script or external CLI required.
 
+### [Setup Presto Style](skills/setup-presto-style/)
+
+One-time, user-invoked repo setup that adds the canonical skill-pointer
+subsections for `decision-codes` and `github-pr-workflow` under `## Agent
+skills` in an existing `CLAUDE.md` (else `AGENTS.md`), creating the heading if
+needed. Asks which file to create when neither exists, updates existing
+subsections in place without duplicating headings, and confirms the exact edit
+before writing. Pointer-only: assumes `presto8/skills` is installed in the
+runtime and does not change GitHub merge settings or branch protection. Pure
+instruction skill; no bundled script required.
+
 ### [CalVer Versioning](skills/calver-versioning/)
 
 Version a project with date-based versions (`YYYY.M.D[.N]`), backed by a
