@@ -26,7 +26,7 @@ Look at the current repo's starting state; don't assume:
 
 ### 2. Present findings and confirm
 
-Summarize what is present and missing, and show the exact edit: the file you will change, where the block goes, and the canonical block below. Let the user confirm or edit before writing anything.
+Summarize what is present and missing, and show the exact edit: the file you will change, where the block goes, and the canonical block below. Then stop and wait for the user's reply before editing any file. A simple repo or an obvious edit is not consent; writing must wait for their confirmation in a later message.
 
 ### 3. Write
 
@@ -70,3 +70,4 @@ Tell the user setup is complete and they can edit the file directly later; re-ru
 - Silently choosing a file when neither `CLAUDE.md` nor `AGENTS.md` exists.
 - Appending duplicate `###` headings on a re-run instead of updating in place.
 - Attempting `gh api` repository configuration when the user mentions merge settings.
+- Editing the file before the user has confirmed the exact edit (even when the repo is simple and the edit looks obvious).
