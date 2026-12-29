@@ -1,14 +1,14 @@
 # `setup-presto-style` Skill Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `implement` per ticket (driving `tdd`) or `implement-spec` for the whole spec, closing with `code-review`. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Author, TDD-verify, and document the `skills/setup-presto-style/SKILL.md` Agent Skill that adds the two canonical skill-pointer subsections (`decision-codes`, `github-pr-workflow`) to a repo's agent instructions.
 
-**Architecture:** One pure-instruction skill file (`skills/setup-presto-style/SKILL.md`) plus a synopsis entry in `README.md`. Following `superpowers:writing-skills`, we run fresh-context scenarios via `pi -p --no-session` first WITHOUT the skill (RED), write the minimal skill targeting observed failures (GREEN), then re-test and close loopholes (REFACTOR).
+**Architecture:** One pure-instruction skill file (`skills/setup-presto-style/SKILL.md`) plus a synopsis entry in `README.md`. Following `writing-for-agents` and `tdd`, we run fresh-context scenarios via `pi -p --no-session` first WITHOUT the skill (RED), write the minimal skill targeting observed failures (GREEN), then re-test and close loopholes (REFACTOR).
 
 **Tech Stack:** Markdown (Agent Skills spec), `pi -p` with isolated temp repos for RED/GREEN/REFACTOR evaluations.
 
-**Spec:** `docs/superpowers/specs/2026-12-28-setup-presto-style-design.md`
+**Spec:** `docs/specs/2026-12-28-setup-presto-style-design.md`
 
 ## Global Constraints
 
@@ -37,7 +37,7 @@
 - Temporary eval repos/results in `/tmp/setup-presto-style-eval/` (not committed)
 
 **Interfaces:**
-- Consumes: `docs/superpowers/specs/2026-12-28-setup-presto-style-design.md`
+- Consumes: `docs/specs/2026-12-28-setup-presto-style-design.md`
 - Produces: Verbatim baseline failure log covering the 5 Review Focus failure modes (used to shape the skill's procedure and guards in Task 2).
 
 - [ ] **Step 1: Create 3 baseline temp repos in `/tmp/setup-presto-style-eval/`**
