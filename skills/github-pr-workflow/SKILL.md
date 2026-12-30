@@ -54,6 +54,7 @@ Add `required_status_checks` or `required_pull_request_reviews` if the repositor
 
 ## Commits, PRs, and Status Messages
 
+- **One PR per concern:** Always use separate PRs for unrelated changes. Never bundle a refactor, a feature, a bug fix, or a docs/plan update that are independent of each other into one PR. If you notice unrelated work while on a branch, open it against a separate branch/worktree/PR rather than folding it in. If changes already bundled together are discovered to be unrelated, split them into separate PRs before merging.
 - **No AI attribution:** Never add `Co-Authored-By:` lines for any agent or model to commit messages, and never add "Generated with …" or any other agent/model attribution footer to PR descriptions, regardless of tool defaults.
 - **PR summaries in messages:** Always pair every PR number in user-facing messages with a brief parenthetical summary of what it changes — e.g., `PR #42 (retry transient 502s in HTTP client)`. Never state a bare PR number or status without that summary.
 - **PR links:** Whenever giving a link to a PR, use the `/files` URL (e.g., `https://github.com/<owner>/<repo>/pull/<n>/files`) so the user goes directly to the files changed view.
@@ -145,7 +146,7 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 |---|---|
 | Repo setup | Rebase-only (`allow_rebase_merge=true`, merge & squash disabled), `main` protected |
 | Branch work | Always in `$XDG_RUNTIME_DIR/<repo>-work/<slug>`; main checkout stays on `main` |
-| Commits & PRs | No `Co-Authored-By:` or "Generated with …" AI attribution |
+| Commits & PRs | Separate PRs for unrelated changes; no `Co-Authored-By:` or "Generated with …" AI attribution |
 | Mentioning a PR | Always `PR #<n> (<short summary>)`; link to `.../pull/<n>/files` |
 | UI/UX PRs | Include before/after examples in the GitHub PR overview |
 | Merging | User's explicit per-PR directive in current message; `gh pr merge <n> --rebase` |
@@ -156,6 +157,7 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 
 - Checking out a feature branch or resolving conflicts in the main checkout.
 - Creating a worktree branch that tracks `origin/main` (use `--no-track`), or pushing to `main` directly.
+- Bundling unrelated changes (separate features, refactors, fixes, or docs/plan updates) into one PR.
 - Adding `Co-Authored-By:` or a "Generated with …" footer to a commit or PR.
 - Merging a PR because CI passed, review approved, or the user said `go` / `looks good`.
 - Treating a bare `merge` as authorization when the prior message listed multiple PRs.
