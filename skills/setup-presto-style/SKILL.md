@@ -1,6 +1,6 @@
 ---
 name: setup-presto-style
-description: "Configure this repo's agent instructions to use the decision-codes and github-pr-workflow skills: add their pointer subsections to AGENTS.md or CLAUDE.md. User-invoked."
+description: "Configure this repo's agent instructions to use the decision-codes and github-pr-workflow skills: add their pointer subsections to AGENTS.md. User-invoked."
 disable-model-invocation: true
 ---
 
@@ -23,23 +23,24 @@ Advise the user to start with the Matt Pocock engineering skills (`grill-with-do
 
 Look at the current repo's starting state; don't assume:
 
-- `CLAUDE.md` and `AGENTS.md` at the repo root: which exist?
+- `CLAUDE.md` and `AGENTS.md` at the repo root: which exist? If `CLAUDE.md` exists, its contents will be moved to `AGENTS.md`.
 - Existing `## Agent skills` section in the file you will edit
 - Existing `### Decision codes` / `### GitHub PR workflow` subsections and their current wording
 - `git remote -v` (context only)
 
 ### 2. Present findings and confirm
 
-Summarize what is present and missing, and show the exact edit: the file you will change, where the block goes, and the canonical block below. Then stop and wait for the user's reply before editing any file. A simple repo or an obvious edit is not consent; writing must wait for their confirmation in a later message.
+Summarize what is present and missing, and show the exact edit: the file you will change, any `CLAUDE.md`-to-`AGENTS.md` move or merge and `CLAUDE.md` removal, where the block goes, and the canonical block below. Then stop and wait for the user's reply before editing any file. A simple repo or an obvious edit is not consent; writing must wait for their confirmation in a later message.
 
 ### 3. Write
 
 **Pick the file:**
 
-- If `AGENTS.md` exists, edit `AGENTS.md`.
-- Else if `CLAUDE.md` exists, edit `CLAUDE.md`.
-- If neither exists, ask the user which one to create and wait for their answer; don't pick for them.
-- Never create `AGENTS.md` when `CLAUDE.md` exists, or vice versa.
+- Always use `AGENTS.md`, creating it if it does not exist.
+- If `CLAUDE.md` exists, move its contents to `AGENTS.md`:
+  - If `AGENTS.md` does not exist, move `CLAUDE.md` to `AGENTS.md`.
+  - If both exist, merge `CLAUDE.md`'s contents into `AGENTS.md` without losing or reordering any content, then remove `CLAUDE.md`.
+- Never leave a `CLAUDE.md` behind after migrating it, or keep both files as parallel instruction sources.
 
 **Add the block** under `## Agent skills`. Create that heading at the end of the file if it is absent, without overwriting or reordering any surrounding content. The canonical block:
 
@@ -68,11 +69,11 @@ Tell the user setup is complete and they can edit the file directly later; re-ru
 
 ## Common Mistakes
 
-- Choosing `CLAUDE.md` ahead of an existing `AGENTS.md`.
-- Creating `AGENTS.md` beside an existing `CLAUDE.md` (or the reverse).
+- Editing `CLAUDE.md` or keeping it as a parallel instruction file instead of preferring `AGENTS.md`.
+- Leaving `CLAUDE.md` behind after moving its contents to `AGENTS.md`.
+- Asking the user which file to create when only `AGENTS.md` is the target.
 - Writing a `## Skills` bullet list or inlining the skills' rules instead of the canonical `###` subsections.
 - Inventing paths like `.agents/skills/...` or `/skill:` commands in the block.
-- Silently choosing a file when neither `CLAUDE.md` nor `AGENTS.md` exists.
 - Appending duplicate `###` headings on a re-run instead of updating in place.
 - Attempting `gh api` repository configuration when the user mentions merge settings.
-- Editing the file before the user has confirmed the exact edit (even when the repo is simple and the edit looks obvious).
+- Editing or moving files before the user has confirmed the exact edit (even when the repo is simple and the edit looks obvious).

@@ -60,10 +60,10 @@ instruction skill; no bundled script or external CLI required.
 
 One-time, user-invoked repo setup that adds the canonical skill-pointer
 subsections for `decision-codes` and `github-pr-workflow` under `## Agent
-skills` in an existing `AGENTS.md` (else `CLAUDE.md`), creating the heading if
-needed. Asks which file to create when neither exists, updates existing
-subsections in place without duplicating headings, and confirms the exact edit
-before writing. Pointer-only: assumes `presto8/skills` is installed in the
+skills` in `AGENTS.md`, creating the file or heading if needed. If `CLAUDE.md`
+exists, moves its contents to `AGENTS.md` (merging when both exist) and removes
+it. Updates existing subsections in place without duplicating headings, and
+confirms the exact edit before writing. Pointer-only: assumes `presto8/skills` is installed in the
 runtime and does not change GitHub merge settings or branch protection. Pure
 instruction skill; no bundled script required.
 
