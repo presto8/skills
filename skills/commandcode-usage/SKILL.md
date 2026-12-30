@@ -1,5 +1,5 @@
 ---
-name: Command Code Usage
+name: commandcode-usage
 description: Check Command Code (commandcode.ai) plan, monthly credits, and the rolling 5-hour/weekly usage windows via the account API. Default answer is a short status block only; "usage full" adds the burn-rate projection. Use when asked "check my commandcode usage", "how many credits do I have left", "am I near my limit", "when does my limit reset", or when a Command Code request is refused for a usage window.
 ---
 

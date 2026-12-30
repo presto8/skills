@@ -1,5 +1,5 @@
 ---
-name: Share
+name: share
 description: Upload text, a snippet, a log, or a file to a pastebin and return a shareable link. Use when asked to "share this", "paste this", "put this on the pastebin", "give me a link to this", "make a gist-like link", or to publish command output, code, or a generated HTML file. Works with paste.justfoo.com by default, or any MicroBin-compatible server.
 ---
 
