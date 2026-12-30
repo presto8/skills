@@ -107,7 +107,7 @@ Run this sweep after **every** merge before moving on:
    git merge-tree --write-tree origin/main origin/<branch>
    ```
    - Report any PR that now conflicts. Do **not** rebase or push unless it qualifies under **Same-Day PR Rebase Permission** below or the user explicitly asks.
-   - Report clean, `MERGEABLE` PRs as awaiting the user's merge decision (with PR number and parenthetical summary).
+   - Report clean, `MERGEABLE` PRs (with PR number and parenthetical summary), then ask the user if they want to merge them. Do not merge until the user explicitly authorizes a specific PR.
 
 ## Same-Day PR Rebase Permission
 
@@ -149,7 +149,7 @@ This permission authorizes **only** the rebase and its `--force-with-lease` push
 | Mentioning a PR | Always `PR #<n> (<short summary>)`; link to `.../pull/<n>/files` |
 | UI/UX PRs | Include before/after examples in the GitHub PR overview |
 | Merging | User's explicit per-PR directive in current message; `gh pr merge <n> --rebase` |
-| Post-merge | Fast-forward `main`, remove worktree & branch, `merge-tree` check all open PRs |
+| Post-merge | Fast-forward `main`, remove worktree & branch, `merge-tree` check all open PRs, ask user if they want to merge clean ones |
 | Auto-rebase | Only if `createdAt` is today in host's local IANA timezone; explicit `--force-with-lease=<branch>:<old-sha>` |
 
 ## Red Flags — STOP
