@@ -1,5 +1,5 @@
 ---
-name: Transcript
+name: transcript
 description: Save the current OpenCode conversation as a polished, self-contained HTML file. Use when asked to "save this conversation", "make a transcript", "export our chat", "save the session as HTML", or "turn this into a readable document". Also use when a transcript is wanted for sharing, archiving, or printing.
 ---
 
