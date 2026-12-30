@@ -1,6 +1,6 @@
 ---
 name: setup-presto-style
-description: "Configure this repo's agent instructions to use the decision-codes and github-pr-workflow skills: add their pointer subsections to CLAUDE.md or AGENTS.md. User-invoked."
+description: "Configure this repo's agent instructions to use the decision-codes and github-pr-workflow skills: add their pointer subsections to AGENTS.md or CLAUDE.md. User-invoked."
 disable-model-invocation: true
 ---
 
@@ -36,8 +36,8 @@ Summarize what is present and missing, and show the exact edit: the file you wil
 
 **Pick the file:**
 
-- If `CLAUDE.md` exists, edit `CLAUDE.md`.
-- Else if `AGENTS.md` exists, edit `AGENTS.md`.
+- If `AGENTS.md` exists, edit `AGENTS.md`.
+- Else if `CLAUDE.md` exists, edit `CLAUDE.md`.
 - If neither exists, ask the user which one to create and wait for their answer; don't pick for them.
 - Never create `AGENTS.md` when `CLAUDE.md` exists, or vice versa.
 
@@ -68,6 +68,7 @@ Tell the user setup is complete and they can edit the file directly later; re-ru
 
 ## Common Mistakes
 
+- Choosing `CLAUDE.md` ahead of an existing `AGENTS.md`.
 - Creating `AGENTS.md` beside an existing `CLAUDE.md` (or the reverse).
 - Writing a `## Skills` bullet list or inlining the skills' rules instead of the canonical `###` subsections.
 - Inventing paths like `.agents/skills/...` or `/skill:` commands in the block.
